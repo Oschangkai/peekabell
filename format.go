@@ -9,6 +9,8 @@ import (
 	"unicode/utf16"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 // Alternate plain and inline-code parts. Telegram offsets count UTF-16
@@ -110,7 +112,7 @@ func joinPresent(sep string, values ...string) string {
 	return strings.Join(parts, sep)
 }
 
-func matchHeading(groups searchMatches) string {
+func matchHeading(groups search.Matches) string {
 	if len(groups) == 0 {
 		return "找到符合條件的結果"
 	}
@@ -129,7 +131,7 @@ func matchHeading(groups searchMatches) string {
 	return strings.Join(lines, "\n")
 }
 
-func listingText(l listing, format string, groups searchMatches) string {
+func listingText(l search.Listing, format string, groups search.Matches) string {
 	heading := matchHeading(groups)
 	price := "租金未提供"
 	if l.Rent > 0 {

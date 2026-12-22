@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 type user struct {
@@ -112,13 +114,13 @@ var labels = map[string]string{"compact": "精簡", "default": "預設", "full":
 
 func formatButtons(prefix string) []fields {
 	var row []fields
-	for _, s := range formats {
+	for _, s := range search.Formats {
 		row = append(row, button(labels[s], prefix+s))
 	}
 	return row
 }
 
-func (a *app) card(l listing, format string) (string, keyboard) {
+func (a *app) card(l search.Listing, format string) (string, keyboard) {
 	fav, names, err := a.listingState(l.ID)
 	if err != nil {
 		dbLog.warn("listing_state_failed", "讀取物件狀態失敗", "error", err)
@@ -130,8 +132,8 @@ func (a *app) card(l listing, format string) (string, keyboard) {
 	return listingText(l, format, names), keyboard{formatButtons("view:" + l.ID + ":"), {star, button("查看價格紀錄", "price:"+l.ID)}}
 }
 
-func (a *app) info(c *config) string {
-	s, err := a.getStats(c.zone)
+func (a *app) info(c *search.Config) string {
+	s, err := a.getStats(c.Zone)
 	if err != nil {
 		dbLog.warn("stats_failed", "統計讀取失敗", "error", err)
 		return "統計讀取失敗，請稍後再試。"
@@ -192,7 +194,7 @@ func (a *app) favorites(offset int) (string, keyboard) {
 			k = append(k, []fields{button("下一頁", fmt.Sprintf("favorites:%d", offset+10))})
 			break
 		}
-		k = append(k, []fields{button(clip(first(entry.title, entry.id), 36), fmt.Sprintf("fav:%d:view:%s", offset, entry.id))})
+		k = append(k, []fields{button(clip(search.First(entry.title, entry.id), 36), fmt.Sprintf("fav:%d:view:%s", offset, entry.id))})
 	}
 	if offset > 0 {
 		k = append(k, []fields{button("上一頁", fmt.Sprintf("favorites:%d", offset-10))})
@@ -291,7 +293,7 @@ func (a *app) handle(ctx context.Context, u update) {
 	}
 	c := a.cfg.Load()
 	change := func(key string, v any) bool {
-		next, e := c.change(key, v)
+		next, e := c.Change(key, v)
 		if e != nil {
 			show("無法儲存，請檢查設定與寫入權限", nil)
 			return false
@@ -302,7 +304,7 @@ func (a *app) handle(ctx context.Context, u update) {
 		return true
 	}
 	if cb.ID == "" && a.waiting[from.ID] == chat && !strings.HasPrefix(cmd, "/") {
-		if _, e := schedule(m.Text); m.Text != defaultSchedule && e != nil {
+		if _, e := search.ParseSchedule(m.Text); m.Text != search.DefaultSchedule && e != nil {
 			show("輸入錯誤，請重新輸入排程", nil)
 			return
 		}
@@ -316,7 +318,7 @@ func (a *app) handle(ctx context.Context, u update) {
 	if cb.ID == "" && !strings.HasPrefix(action, "/") {
 		return
 	}
-	title := first(m.Chat.Title, from.First, fmt.Sprint(chat))
+	title := search.First(m.Chat.Title, from.First, fmt.Sprint(chat))
 	switch action {
 	case "/start", "/help":
 		show(a.help(), nil)
@@ -346,7 +348,7 @@ func (a *app) handle(ctx context.Context, u update) {
 			show("用法：/explain 18953821", nil)
 			return
 		}
-		body, err := explain(a.db, c.zone, args[1])
+		body, err := explain(a.db, c.Zone, args[1])
 		if err != nil {
 			telegramLog.warn("explain_failed", "查詢篩選紀錄失敗", "error", err)
 			show("無法讀取篩選紀錄", nil)
@@ -365,10 +367,10 @@ func (a *app) handle(ctx context.Context, u update) {
 			a.waiting = make(map[int64]int64)
 		}
 		a.waiting[from.ID] = chat
-		showCode(keyboard{{button("返回", "menu")}}, "請輸入排程，可輸入 ", defaultSchedule, " 恢復預設，或以 CRON 格式表達，格式可參考網站：https://crontab.cronhub.io/")
+		showCode(keyboard{{button("返回", "menu")}}, "請輸入排程，可輸入 ", search.DefaultSchedule, " 恢復預設，或以 CRON 格式表達，格式可參考網站：https://crontab.cronhub.io/")
 	case "rules":
 		var doc yaml.Node
-		if yaml.Unmarshal(c.raw, &doc) != nil {
+		if yaml.Unmarshal(c.Raw, &doc) != nil {
 			return
 		}
 		root := doc.Content[0]
@@ -436,7 +438,7 @@ func (a *app) handle(ctx context.Context, u update) {
 		}
 		if action == "price" {
 			offset, _ := strconv.Atoi(mode)
-			show(a.history(lid, c.zone, offset))
+			show(a.history(lid, c.Zone, offset))
 			return
 		}
 		if action == "add" || action == "remove" {
@@ -446,7 +448,7 @@ func (a *app) handle(ctx context.Context, u update) {
 			show("最愛更新失敗", nil)
 			return
 		}
-		text, k := a.card(l, first(mode, c.Telegram.Format))
+		text, k := a.card(l, search.First(mode, c.Telegram.Format))
 		if favoritePage != "" && len(l.Photos) > 0 {
 			if photo == "" {
 				cover = l.Photos[0]
@@ -525,7 +527,7 @@ func (a *app) handleUpdate(ctx context.Context, u update, busy bool, pending *sc
 		a.mu.Lock()
 		latest := a.progress
 		a.mu.Unlock()
-		a.bot.message(ctx, reply, 0, "", first(latest, "正在爬取，請稍候。"), nil)
+		a.bot.message(ctx, reply, 0, "", search.First(latest, "正在爬取，請稍候。"), nil)
 		return scrapeOptions{}, false
 	}
 	c := a.cfg.Load()
@@ -537,7 +539,7 @@ func (a *app) handleUpdate(ctx context.Context, u update, busy bool, pending *sc
 			return scrapeOptions{}, false
 		}
 		if limit.canConfirm {
-			until := time.UnixMilli(limit.until).In(c.zone).Format(time.DateTime)
+			until := time.UnixMilli(limit.until).In(c.Zone).Format(time.DateTime)
 			keys := keyboard{{button("✅ 立即執行", "scrape_now"), button("❌ 取消", "scrape_cancel")}}
 			id, err := a.bot.message(ctx, reply, 0, "", "冷卻至 "+until+"，是否立即爬取？", keys)
 			if err != nil {

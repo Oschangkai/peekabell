@@ -8,14 +8,16 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func TestDetailAlbum(t *testing.T) {
 	const thumb = "https://img1." + nestDomain + "/a.jpg!400x300.jpg"
 	const large = "https://img1." + nestDomain + "/a.jpg!1000x.water2.jpg"
 	const other = "https://invalid.test/b.jpg"
-	l := listing{Photos: []string{thumb}}
-	must(t, l.parseDetail(strings.NewReader(fixture+`
+	l := search.Listing{Photos: []string{thumb}}
+	must(t, parseDetail(&l, strings.NewReader(fixture+`
  <script type="application/ld+json">{"image":["https://invalid.test/logo"]}</script>
  <script type="application/ld+json">[{"@graph":[{"image":["`+thumb+`",{"url":"`+other+`"},"`+other+`"]}]}]</script>
  <section class="album"><img data-src="`+large+`"></section>`)))
@@ -23,24 +25,24 @@ func TestDetailAlbum(t *testing.T) {
 		t.Fatal(l.Photos)
 	}
 	l.DetailAt = 1
-	fresh := listing{Photos: []string{thumb}}
-	fresh.merge(l)
+	fresh := search.Listing{Photos: []string{thumb}}
+	mergeListing(&fresh, l)
 	if !slices.Equal(fresh.Photos, l.Photos) {
 		t.Fatal("lost cached album", fresh.Photos)
 	}
 	for _, body := range []string{"", `<section class="album"><img src="` + thumb + `"></section>`} {
-		partial := listing{Photos: []string{thumb}}
-		must(t, partial.parseDetail(strings.NewReader(fixture+body)))
+		partial := search.Listing{Photos: []string{thumb}}
+		must(t, parseDetail(&partial, strings.NewReader(fixture+body)))
 		partial.DetailAt = 2
-		partial.merge(l)
+		mergeListing(&partial, l)
 		if !slices.Equal(partial.Photos, l.Photos) {
 			t.Fatal("partial detail lost cached album", partial.Photos)
 		}
 	}
-	next := listing{Photos: []string{thumb}}
-	must(t, next.parseDetail(strings.NewReader(fixture+`<script type="application/ld+json">{"image":{"contentUrl":"`+other+`"}}</script>`)))
+	next := search.Listing{Photos: []string{thumb}}
+	must(t, parseDetail(&next, strings.NewReader(fixture+`<script type="application/ld+json">{"image":{"contentUrl":"`+other+`"}}</script>`)))
 	next.DetailAt = 2
-	next.merge(l)
+	mergeListing(&next, l)
 	if !slices.Equal(next.Photos, []string{other}) {
 		t.Fatal("stale photos", next.Photos)
 	}
@@ -51,13 +53,13 @@ func TestPhotoGroups(t *testing.T) {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				a := setup(t)
-				l := listing{ID: "7", Title: "test", Seen: 1}
+				l := search.Listing{ID: "7", Title: "test", Seen: 1}
 				l.Lat, l.Lng = 25, 121
 				for i := range n {
 					l.Photos = append(l.Photos, fmt.Sprintf("https://invalid.test/%d.jpg", i))
 				}
 				must(t, save(a.db, l, ""))
-				must(t, finish(a.db, a.cfg.Load(), "r", map[string]searchMatches{"7": {"": {"A"}}}))
+				must(t, finish(a.db, a.cfg.Load(), "r", map[string]search.Matches{"7": {"": {"A"}}}))
 				var photos, methods []string
 				a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
 					methods = append(methods, r.URL.Path)

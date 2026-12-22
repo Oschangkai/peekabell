@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 )
 
 // Resolve only options present in this query, including split location batches.
-func searchTerms(query string, b branch) []string {
+func searchTerms(query string, b Branch) []string {
 	q, _ := url.ParseQuery(query)
 	var terms []string
 	add := func(name string) {
@@ -26,7 +26,7 @@ func searchTerms(query string, b branch) []string {
 		}
 		loc := r.Location
 		for _, name := range loc.Sections {
-			code, _ := optionCode("section", q.Get("regionid"), name)
+			code, _ := OptionCode("section", q.Get("regionid"), name)
 			if slices.Contains(strings.Split(q.Get("sectionid"), ","), code) {
 				add(name)
 			}
@@ -73,7 +73,7 @@ func searchTerms(query string, b branch) []string {
 	return terms
 }
 
-func localTerms(b branch) []string {
+func localTerms(b Branch) []string {
 	var labels []string
 	values := make(map[string][]string)
 	add := func(label string, items ...string) {
@@ -87,7 +87,7 @@ func localTerms(b branch) []string {
 			values[label] = append(values[label], item)
 		}
 	}
-	var price, ping, floor, rooms, baths, lease bounds
+	var price, ping, floor, rooms, baths, lease Bounds
 	for _, r := range b.Rules {
 		add("必備設備", equipment(r.Facilities.Required)...)
 		add("排除設備", equipment(r.Facilities.Excluded)...)
@@ -110,14 +110,14 @@ func localTerms(b branch) []string {
 		rooms.intersect(r.Rooms)
 		baths.intersect(r.Bathrooms)
 		if r.Notes.Lease > 0 {
-			lease.intersect(bounds{Max: &r.Notes.Lease})
+			lease.intersect(Bounds{Max: &r.Notes.Lease})
 		}
 		// Each list contains alternatives, while separate rules must all pass.
 		for _, field := range []struct {
 			label   string
-			choices selection
+			choices Selection
 		}{
-			{"刊登者", r.Poster}, {"建物型態", r.Building}, {"裝潢程度", selection{Include: r.Fitment}}, {"性別要求", selection{Include: r.Notice}},
+			{"刊登者", r.Poster}, {"建物型態", r.Building}, {"裝潢程度", Selection{Include: r.Fitment}}, {"性別要求", Selection{Include: r.Notice}},
 		} {
 			if len(field.choices.Include) > 0 {
 				add(field.label, "限 "+strings.Join(field.choices.Include, " 或 "))
@@ -129,7 +129,7 @@ func localTerms(b branch) []string {
 	}
 	for _, field := range []struct {
 		label string
-		limit bounds
+		limit Bounds
 	}{
 		{"月租", price}, {"坪數", ping}, {"樓層", floor}, {"房數", rooms}, {"衛浴數", baths}, {"最短租期（月）", lease},
 	} {
@@ -155,28 +155,28 @@ func localTerms(b branch) []string {
 	return lines
 }
 
-func (c *config) planLabel(b branch) string {
-	name := first(b.Search, fmt.Sprintf("搜尋 #%d", b.SearchIndex+1))
+func (c *Config) planLabel(b Branch) string {
+	name := First(b.Search, fmt.Sprintf("搜尋 #%d", b.SearchIndex+1))
 	if len(b.Names) > 0 {
 		name += " ／ " + strings.Join(b.Names, " ＋ ")
 	}
 	return fmt.Sprintf("%s（strict_search=%t）", name, c.Search[b.SearchIndex].StrictSearch)
 }
 
-func scrapePlan(c *config) string {
+func Plan(c *Config) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "離線搜尋計畫｜%d 筆搜尋，合併後 %d 組清單查詢\n", len(c.Search), len(c.plans))
+	fmt.Fprintf(&out, "離線搜尋計畫｜%d 筆搜尋，合併後 %d 組清單查詢\n", len(c.Search), len(c.Plans))
 	fmt.Fprintf(&out, "排程 %s（%s） · 啟動搜尋 %t · 首輪通知 %t\n", c.Schedule, c.Timezone, c.ScrapeOnStartup, c.NotifyOnFirstScan)
 	if c.Telegram.Chat == 0 {
 		fmt.Fprintln(&out, "尚未綁定聊天室，需先 /bind 才能執行搜尋。")
 	}
-	for i, query := range c.queryOrder() {
-		branches := c.plans[query]
+	for i, query := range c.QueryOrder() {
+		branches := c.Plans[query]
 		heading := c.planLabel(branches[0])
 		if len(branches) > 1 {
 			heading = fmt.Sprintf("%d 組方案共用", len(branches))
 		}
-		fmt.Fprintf(&out, "\n查詢 %d/%d｜%s\n", i+1, len(c.plans), heading)
+		fmt.Fprintf(&out, "\n查詢 %d/%d｜%s\n", i+1, len(c.Plans), heading)
 		fmt.Fprintf(&out, "搜尋：%s\n", strings.Join(searchTerms(query, branches[0]), "｜"))
 		fmt.Fprintf(&out, "參數：%s&firstRow=0\n", query)
 		for _, b := range branches {
@@ -190,7 +190,7 @@ func scrapePlan(c *config) string {
 			}
 		}
 	}
-	fmt.Fprintf(&out, "\n每次翻頁 firstRow 增加 %d，請求間隔隨機 %d～%d 秒。實際頁數、詳情請求數和符合筆數須等搜尋後才知道。\n", pageSize, minGapSeconds, maxGapSeconds)
+	fmt.Fprintf(&out, "\n每次翻頁 firstRow 增加 %d，請求間隔隨機 %d～%d 秒。實際頁數、詳情請求數和符合筆數須等搜尋後才知道。\n", PageSize, MinGapSeconds, MaxGapSeconds)
 	fmt.Fprintln(&out, "依物件 ID 去重，先比對清單，有可能符合才查詳情或沿用快取。任一方案通過即符合，未知條件不排除。")
 	fmt.Fprintln(&out, "已通知或首輪略過的物件不重複推播。")
 	return out.String()

@@ -6,22 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
-const pageSize = 30
-const minGapSeconds, maxGapSeconds = 2, 13
 const progressInterval = 10 * time.Second
-const roundGap = 30 * time.Minute
 
 func requestGap() time.Duration {
-	seconds := minGapSeconds + rand.IntN(maxGapSeconds-minGapSeconds+1)
+	seconds := search.MinGapSeconds + rand.IntN(search.MaxGapSeconds-search.MinGapSeconds+1)
 	return time.Duration(seconds) * time.Second
 }
 
@@ -112,20 +109,18 @@ func (n nest) get(ctx context.Context, target string, read func(io.Reader) error
 }
 
 type candidate struct {
-	item     listing
-	branches []branch
+	item     search.Listing
+	branches []search.Branch
 }
 
-func (c *config) queryOrder() []string { return slices.Sorted(maps.Keys(c.plans)) }
-
-func (n nest) list(ctx context.Context, c *config, report func(string)) (map[string]*candidate, error) {
+func (n nest) list(ctx context.Context, c *search.Config, report func(string)) (map[string]*candidate, error) {
 	all := map[string]*candidate{}
-	for i, query := range c.queryOrder() {
+	for i, query := range c.QueryOrder() {
 		queryNo := i + 1
-		branches := c.plans[query]
+		branches := c.Plans[query]
 		seen := map[string]bool{}
-		for offset := 0; ; offset += pageSize {
-			var items []listing
+		for offset := 0; ; offset += search.PageSize {
+			var items []search.Listing
 			var total int
 			target := n.bff + "?" + query + "&firstRow=" + strconv.Itoa(offset)
 			err := n.get(ctx, target, func(r io.Reader) error {
@@ -155,20 +150,20 @@ func (n nest) list(ctx context.Context, c *config, report func(string)) (map[str
 				a.branches = append(a.branches, branches...)
 			}
 			delta := counts{Scraped: len(all) - before}
-			if err := addStats(n.db, observed.In(c.zone).Format(time.DateOnly), delta); err != nil {
+			if err := addStats(n.db, observed.In(c.Zone).Format(time.DateOnly), delta); err != nil {
 				return nil, err
 			}
 			if n.onCounts != nil {
 				n.onCounts(delta)
 			}
-			pageNo := offset/pageSize + 1
-			pages := max(pageNo, (total+pageSize-1)/pageSize)
+			pageNo := offset/search.PageSize + 1
+			pages := max(pageNo, (total+search.PageSize-1)/search.PageSize)
 			remaining := pages - pageNo
 			if len(seen) == size || offset+len(items) >= total {
 				remaining = 0
 			}
-			scrapeLog.info("page", "取得清單", "run", n.run, "query", queryNo, "queries", len(c.plans), "page", pageNo, "pages", pages, "remaining", remaining, "total", total, "unique", len(all))
-			report(fmt.Sprintf("清單查詢 %d/%d · 第 %d/%d 頁，剩餘 %d 頁\n本組共 %d 筆，累計去重後 %d 筆", queryNo, len(c.plans), pageNo, pages, remaining, total, len(all)))
+			scrapeLog.info("page", "取得清單", "run", n.run, "query", queryNo, "queries", len(c.Plans), "page", pageNo, "pages", pages, "remaining", remaining, "total", total, "unique", len(all))
+			report(fmt.Sprintf("清單查詢 %d/%d · 第 %d/%d 頁，剩餘 %d 頁\n本組共 %d 筆，累計去重後 %d 筆", queryNo, len(c.Plans), pageNo, pages, remaining, total, len(all)))
 			if remaining == 0 {
 				break
 			}
@@ -177,38 +172,38 @@ func (n nest) list(ctx context.Context, c *config, report func(string)) (map[str
 	return all, nil
 }
 
-func (l *listing) merge(old listing) {
-	l.Title = first(l.Title, old.Title)
-	l.Region = first(l.Region, old.Region)
-	l.Section = first(l.Section, old.Section)
-	l.Layout = first(l.Layout, old.Layout)
-	l.Kind = first(l.Kind, old.Kind)
-	l.Area = first(l.Area, old.Area)
-	l.Floor = first(l.Floor, old.Floor)
-	l.Community = first(l.Community, old.Community)
-	l.Updated = first(l.Updated, old.Updated)
-	l.Views = first(l.Views, old.Views)
-	l.Transit = first(l.Transit, old.Transit)
-	l.Poster = first(l.Poster, old.Poster)
-	l.Address = first(l.Address, old.Address)
-	l.Building = first(l.Building, old.Building)
+func mergeListing(l *search.Listing, old search.Listing) {
+	l.Title = search.First(l.Title, old.Title)
+	l.Region = search.First(l.Region, old.Region)
+	l.Section = search.First(l.Section, old.Section)
+	l.Layout = search.First(l.Layout, old.Layout)
+	l.Kind = search.First(l.Kind, old.Kind)
+	l.Area = search.First(l.Area, old.Area)
+	l.Floor = search.First(l.Floor, old.Floor)
+	l.Community = search.First(l.Community, old.Community)
+	l.Updated = search.First(l.Updated, old.Updated)
+	l.Views = search.First(l.Views, old.Views)
+	l.Transit = search.First(l.Transit, old.Transit)
+	l.Poster = search.First(l.Poster, old.Poster)
+	l.Address = search.First(l.Address, old.Address)
+	l.Building = search.First(l.Building, old.Building)
 	if len(l.Tags) == 0 || (l.DetailAt == 0 && old.CompleteTags) {
 		l.Tags = old.Tags
 	}
 	if l.DetailAt == 0 {
-		l.detail = old.detail
+		l.Detail = old.Detail
 		l.DetailAt = old.DetailAt
 	}
-	l.mergePhotos(old)
+	mergePhotos(l, old)
 }
 
-func (n nest) scan(ctx context.Context, c *config, run string, report func(string)) (counts, error) {
+func (n nest) scan(ctx context.Context, c *search.Config, run string, report func(string)) (counts, error) {
 	n.run = run // Value receiver keeps the ID local to this scan and its requests.
 	var result counts
 	if c.Telegram.Chat == 0 {
 		return result, errors.New("請先 /bind")
 	}
-	if err := n.beginRound(c.zone); err != nil {
+	if err := n.beginRound(c.Zone); err != nil {
 		return result, err
 	}
 	if n.onCounts != nil {
@@ -217,12 +212,12 @@ func (n nest) scan(ctx context.Context, c *config, run string, report func(strin
 	all, listErr := n.list(ctx, c, report)
 	result.Scraped = len(all)
 	if listErr == nil && len(all) > 0 {
-		scrapeLog.info("list_complete", "清單完成，開始比對詳情", "run", run, "unique", len(all), "min_gap_seconds", minGapSeconds, "max_gap_seconds", maxGapSeconds)
-		report(fmt.Sprintf("清單完成，去重後 %d 筆\n開始比對詳情，Nest 請求隨機間隔 %d～%d 秒", len(all), minGapSeconds, maxGapSeconds))
+		scrapeLog.info("list_complete", "清單完成，開始比對詳情", "run", run, "unique", len(all), "min_gap_seconds", search.MinGapSeconds, "max_gap_seconds", search.MaxGapSeconds)
+		report(fmt.Sprintf("清單完成，去重後 %d 筆\n開始比對詳情，Nest 請求隨機間隔 %d～%d 秒", len(all), search.MinGapSeconds, search.MaxGapSeconds))
 	}
 	lastUpdate := time.Now()
 	var fetched, cached, failed int
-	matched := map[string]searchMatches{}
+	matched := map[string]search.Matches{}
 	var halt error
 	for id, a := range all {
 		if ctx.Err() != nil {
@@ -233,7 +228,7 @@ func (n nest) scan(ctx context.Context, c *config, run string, report func(strin
 		if err != nil && err != sql.ErrNoRows {
 			return result, err
 		}
-		names, ev := evaluate(l, a.branches, "list")
+		names, ev := search.Evaluate(l, a.branches, "list")
 		if len(names) > 0 && listErr == nil {
 			stage := "list"
 			// A delivered or baselined ID cannot trigger another notification.
@@ -244,12 +239,12 @@ func (n nest) scan(ctx context.Context, c *config, run string, report func(strin
 			}
 			if archived || old.DetailAt > 0 && time.Since(time.UnixMilli(old.DetailAt)) < 24*time.Hour {
 				cached++
-				l.merge(old)
+				mergeListing(&l, old)
 				if old.DetailAt > 0 {
 					stage = "cache"
 				}
 			} else if halt == nil {
-				err = n.get(ctx, l.URL, l.parseDetail)
+				err = n.get(ctx, l.URL, func(r io.Reader) error { return parseDetail(&l, r) })
 				if err == nil {
 					fetched++
 					stage = "detail"
@@ -265,14 +260,14 @@ func (n nest) scan(ctx context.Context, c *config, run string, report func(strin
 					}
 				}
 			}
-			names, ev = evaluate(l, a.branches, stage)
+			names, ev = search.Evaluate(l, a.branches, stage)
 		}
 		ok := len(names) > 0
-		l.evaluation = ev
-		l.merge(old)
+		l.Evaluation = ev
+		mergeListing(&l, old)
 		filteredOn := ""
 		if !ok {
-			filteredOn = time.Now().In(c.zone).Format(time.DateOnly)
+			filteredOn = time.Now().In(c.Zone).Format(time.DateOnly)
 		}
 		if err = save(n.db, l, filteredOn); err != nil {
 			return result, err

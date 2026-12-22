@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func validListingID(id string) bool { return len(id) <= 32 && digits.MatchString(id) }
 
-func explainLocal(c *config, id string) error {
+func explainLocal(c *search.Config, id string) error {
 	path, err := filepath.Abs(c.Database)
 	if err != nil {
 		return err
@@ -23,7 +25,7 @@ func explainLocal(c *config, id string) error {
 		return err
 	}
 	defer db.Close()
-	body, err := explain(db, c.zone, id)
+	body, err := explain(db, c.Zone, id)
 	if err != nil {
 		return err
 	}
@@ -46,7 +48,7 @@ func explain(db *sql.DB, zone *time.Location, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var f facts
+	var f search.Facts
 	if err = json.Unmarshal([]byte(raw), &f); err != nil {
 		return "", err
 	}
@@ -89,7 +91,7 @@ func explain(db *sql.DB, zone *time.Location, id string) (string, error) {
 	stage := map[string]string{"list": "清單", "cache": "清單與快取詳情", "detail": "清單與最新詳情"}[ev.Stage]
 	fmt.Fprintln(&s, "比對來源："+stage)
 	for _, v := range ev.Results {
-		label := first(v.Search, "未命名搜尋")
+		label := search.First(v.Search, "未命名搜尋")
 		if len(v.Filters) > 0 {
 			label += " ／ " + strings.Join(v.Filters, "＋")
 		}

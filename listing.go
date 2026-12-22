@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-
 	"io"
 	"regexp"
 	"slices"
@@ -11,42 +10,9 @@ import (
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
-
-type summary struct {
-	Region, Section, Address, Community string
-	Kind, Layout, Area, Floor, Building string
-	Poster, Updated, Views, Transit     string
-	Tags                                []string
-}
-
-type detail struct {
-	Info                 map[string]string
-	CompleteTags         bool
-	Provided, Missing    []string
-	Description, Company string
-	Lat, Lng             float64
-}
-
-type listing struct {
-	evaluation     *evaluation
-	ID, Title, URL string
-	Rent           int
-	summary
-	detail
-	Photos         []string
-	hasAlbum       bool
-	Seen, DetailAt int64
-}
-
-func first(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
 
 func amount(s string) int {
 	v, _ := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(strings.ReplaceAll(s, ",", ""), "元/月")))
@@ -55,7 +21,7 @@ func amount(s string) int {
 
 var digits = regexp.MustCompile("^[0-9]+$")
 
-func page(r io.Reader, base string) ([]listing, int, error) {
+func page(r io.Reader, base string) ([]search.Listing, int, error) {
 	var p struct {
 		Data struct {
 			Total json.Number
@@ -71,7 +37,7 @@ func page(r io.Reader, base string) ([]listing, int, error) {
 	if err != nil || total < 0 || p.Data.Items == nil {
 		return nil, 0, errors.New("清單格式不符")
 	}
-	var out []listing
+	var out []search.Listing
 	for _, m := range p.Data.Items {
 		get := func(keys ...string) string {
 			for _, k := range keys {
@@ -90,7 +56,7 @@ func page(r io.Reader, base string) ([]listing, int, error) {
 		if !digits.MatchString(id) || len(id) > 32 {
 			continue
 		}
-		l := listing{ID: id, Title: get("title", "name"), URL: base + "/" + id, Rent: amount(get("price", "rent"))}
+		l := search.Listing{ID: id, Title: get("title", "name"), URL: base + "/" + id, Rent: amount(get("price", "rent"))}
 		l.Region = get("region_name", "regionname")
 		l.Section = get("section_name", "sectionname")
 		l.Address = get("address", "location")
@@ -207,19 +173,19 @@ func arguments(s string) []string {
 	return nil
 }
 
-func (l *listing) parseDetail(r io.Reader) error {
+func parseDetail(l *search.Listing, r io.Reader) error {
 	doc, e := goquery.NewDocumentFromReader(r)
 	if e != nil {
 		return e
 	}
-	if doc.Find(".info-board, .detail-section, .facility, .desc-item").Length() == 0 {
+	if doc.Find(".info-board, .Detail-section, .facility, .desc-item").Length() == 0 {
 		return errors.New("詳情格式不符")
 	}
 	text := func(s *goquery.Selection) string { return strings.TrimSpace(s.First().Text()) }
 	l.Info = map[string]string{}
-	l.Title = first(text(doc.Find("h1")), l.Title)
-	l.Address = first(text(doc.Find(".address .load-map")), l.Address)
-	l.Poster = first(text(doc.Find(".contact .base-info-pc .name")), l.Poster)
+	l.Title = search.First(text(doc.Find("h1")), l.Title)
+	l.Address = search.First(text(doc.Find(".address .load-map")), l.Address)
+	l.Poster = search.First(text(doc.Find(".contact .base-info-pc .name")), l.Poster)
 	l.Company = text(doc.Find(".contact .company-info"))
 	l.Description = text(doc.Find(".house-condition-content .article"))
 	if l.Rent == 0 {
@@ -247,7 +213,7 @@ func (l *listing) parseDetail(r io.Reader) error {
 			l.Building = t
 		}
 	})
-	doc.Find(".detail-section .item, .service .desc-item").Each(func(_ int, s *goquery.Selection) {
+	doc.Find(".Detail-section .item, .service .desc-item").Each(func(_ int, s *goquery.Selection) {
 		k := strings.TrimRight(text(s.Find(".label, .desc-label")), "：: ")
 		if k != "" {
 			l.Info[k] = text(s.Find(".value, .desc-value"))
@@ -274,59 +240,7 @@ func (l *listing) parseDetail(r io.Reader) error {
 	photos.previews(doc)
 	if len(photos.urls) > 0 {
 		l.Photos = photos.urls
-		l.hasAlbum = true
+		l.HasAlbum = true
 	}
 	return nil
-}
-
-type facts struct {
-	Evaluation *evaluation `json:"evaluation,omitempty"`
-	Rooms      float64     `json:"rooms,omitempty"`
-	Bathrooms  float64     `json:"bathrooms,omitempty"`
-	Ping       float64     `json:"ping,omitempty"`
-	Floor      float64     `json:"floor,omitempty"`
-	Top        float64     `json:"top_floor,omitempty"`
-	Lease      int         `json:"minimum_lease_months,omitempty"`
-	Poster     string      `json:"poster,omitempty"`
-	Building   string      `json:"building_type,omitempty"`
-	Tags       []string    `json:"tags,omitempty"`
-	Facilities []string    `json:"facilities,omitempty"`
-	Missing    []string    `json:"missing_facilities,omitempty"`
-}
-
-var roomRE = regexp.MustCompile(`(\d+)房`)
-var bathRE = regexp.MustCompile(`(\d+)衛`)
-var areaRE = regexp.MustCompile(`^(\d+(?:\.\d+)?)`)
-var floorRE = regexp.MustCompile(`^(\d+)[F樓]`)
-var topRE = regexp.MustCompile(`/\s*(\d+)[F樓]`)
-var leaseRE = regexp.MustCompile(`^(\d+)(年|個月|月)$`)
-
-func num(re *regexp.Regexp, s string) float64 {
-	m := re.FindStringSubmatch(s)
-	if m == nil {
-		return 0
-	}
-	n, _ := strconv.ParseFloat(m[1], 64)
-	return n
-}
-
-func (l listing) facts() facts {
-	f := facts{Rooms: num(roomRE, l.Layout), Bathrooms: num(bathRE, l.Layout), Ping: num(areaRE, l.Area), Floor: num(floorRE, l.Floor), Top: num(topRE, l.Floor), Building: first(l.Building, l.Info["型態"])}
-	for _, v := range []string{"屋主", "代理人", "仲介"} {
-		if strings.HasPrefix(l.Poster, v) {
-			f.Poster = v
-		}
-	}
-	t := l.Info["最短租期"]
-	f.Lease = map[string]int{"一年": 12, "半年": 6, "兩年": 24, "二年": 24, "一個月": 1, "三個月": 3, "六個月": 6}[t]
-	if m := leaseRE.FindStringSubmatch(t); m != nil {
-		f.Lease, _ = strconv.Atoi(m[1])
-		if m[2] == "年" {
-			f.Lease *= 12
-		}
-	}
-	f.Tags = l.Tags
-	f.Facilities = equipment(l.Provided)
-	f.Missing = equipment(l.Missing)
-	return f
 }

@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"fmt"
@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func (s selection) ok(x string) bool {
+func (s Selection) ok(x string) bool {
 	return x == "" || !slices.Contains(s.Exclude, x) && (len(s.Include) == 0 || slices.Contains(s.Include, x))
 }
 
@@ -27,7 +27,7 @@ func equipment(a []string) []string {
 	return v
 }
 
-type evaluation struct {
+type Evaluation struct {
 	Stage   string    `json:"stage"`
 	Results []verdict `json:"results"`
 }
@@ -52,8 +52,8 @@ func (v *verdict) check(rejected, unknown bool, rule, actual string) {
 	}
 }
 
-func (v *verdict) number(label string, b bounds, x float64) {
-	if b == (bounds{}) || x != 0 && b.allows(x) {
+func (v *verdict) number(label string, b Bounds, x float64) {
+	if b == (Bounds{}) || x != 0 && b.allows(x) {
 		return
 	}
 	if b.Min != nil {
@@ -65,7 +65,7 @@ func (v *verdict) number(label string, b bounds, x float64) {
 	v.check(!b.allows(x), x == 0, label, fmt.Sprint(x))
 }
 
-func (v *verdict) category(label string, s selection, x string) {
+func (v *verdict) category(label string, s Selection, x string) {
 	if len(s.Include)+len(s.Exclude) == 0 || x != "" && s.ok(x) {
 		return
 	}
@@ -80,13 +80,13 @@ func (v *verdict) category(label string, s selection, x string) {
 
 var normalizeFee = strings.NewReplacer("臺", "台", "計費", "", "繳費", "")
 
-func (r condition) matches(l listing, f facts) bool {
+func (r Condition) Matches(l Listing, f Facts) bool {
 	var v verdict
 	r.evaluate(l, f, &v)
 	return len(v.Rejected) == 0
 }
 
-func (r condition) evaluate(l listing, f facts, out *verdict) {
+func (r Condition) evaluate(l Listing, f Facts, out *verdict) {
 	check := out.check
 	out.number("月租", r.Price, float64(l.Rent))
 	out.number("坪數", r.Ping, f.Ping)
@@ -95,8 +95,8 @@ func (r condition) evaluate(l listing, f facts, out *verdict) {
 	out.number("衛浴數", r.Bathrooms, f.Bathrooms)
 	out.category("刊登者", r.Poster, f.Poster)
 	out.category("建物型態", r.Building, f.Building)
-	out.category("裝潢程度", selection{Include: r.Fitment}, l.Info["裝潢程度"])
-	out.category("性別要求", selection{Include: r.Notice}, l.Info["性別要求"])
+	out.category("裝潢程度", Selection{Include: r.Fitment}, l.Info["裝潢程度"])
+	out.category("性別要求", Selection{Include: r.Notice}, l.Info["性別要求"])
 	for _, tag := range r.Tags.Required {
 		absent := !slices.Contains(l.Tags, tag)
 		check(absent && l.CompleteTags, absent, "必備標籤 "+tag, "未列出")
@@ -130,7 +130,7 @@ func (r condition) evaluate(l listing, f facts, out *verdict) {
 		}
 	}
 	if r.Notes.Lease > 0 {
-		out.number("最短租期（月）", bounds{Max: &r.Notes.Lease}, float64(f.Lease))
+		out.number("最短租期（月）", Bounds{Max: &r.Notes.Lease}, float64(f.Lease))
 	}
 	for _, pair := range [][2]string{{"水費", r.Notes.Water}, {"電費", r.Notes.Electricity}, {"身份要求", r.Notes.Tenant}} {
 		k, want := pair[0], pair[1]
@@ -188,17 +188,17 @@ func (r condition) evaluate(l listing, f facts, out *verdict) {
 }
 
 // Empty search names preserve the original, unlabelled filter group.
-type searchMatches map[string][]string
+type Matches map[string][]string
 
-func match(l listing, branches []branch) (bool, searchMatches) {
-	groups, _ := evaluate(l, branches, "list")
+func Match(l Listing, branches []Branch) (bool, Matches) {
+	groups, _ := Evaluate(l, branches, "list")
 	return len(groups) > 0, groups
 }
 
-func evaluate(l listing, branches []branch, stage string) (searchMatches, *evaluation) {
-	f := l.facts()
-	ev := &evaluation{Stage: stage, Results: make([]verdict, len(branches))}
-	var groups searchMatches
+func Evaluate(l Listing, branches []Branch, stage string) (Matches, *Evaluation) {
+	f := l.Facts()
+	ev := &Evaluation{Stage: stage, Results: make([]verdict, len(branches))}
+	var groups Matches
 	for i, b := range branches {
 		v := &ev.Results[i]
 		v.Search, v.Filters = b.Search, b.Names
@@ -209,7 +209,7 @@ func evaluate(l listing, branches []branch, stage string) (searchMatches, *evalu
 			continue
 		}
 		if groups == nil {
-			groups = make(searchMatches)
+			groups = make(Matches)
 		}
 		names, exists := groups[b.Search]
 		if !exists {

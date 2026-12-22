@@ -10,12 +10,14 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func TestTelegramCode(t *testing.T) {
 	a := setup(t)
 	t.Chdir(t.TempDir())
-	must(t, os.WriteFile("config.yaml", a.cfg.Load().raw, 0600))
+	must(t, os.WriteFile("config.yaml", a.cfg.Load().Raw, 0600))
 	for _, tc := range []struct {
 		command, want string
 		code          []string
@@ -82,7 +84,7 @@ func TestTelegramCode(t *testing.T) {
 
 func TestListingFormat(t *testing.T) {
 	a := setup(t)
-	l := listing{ID: "5", Rent: 27000, URL: "https://invalid.test/5", summary: summary{Region: "台北市", Section: "文山區", Kind: "整層住家", Layout: "3房2廳1衛", Area: "25坪", Floor: "3F/5F", Address: "興隆路", Community: "寶來", Tags: []string{"優選好屋", "近捷運"}}, detail: detail{Info: map[string]string{"電梯": "無", "水費": "臺水繳費", "最短租期": "一年", "屋齡": "42年"}, Provided: []string{"冷氣"}, Missing: []string{"網路"}}}
+	l := search.Listing{ID: "5", Rent: 27000, URL: "https://invalid.test/5", Summary: search.Summary{Region: "台北市", Section: "文山區", Kind: "整層住家", Layout: "3房2廳1衛", Area: "25坪", Floor: "3F/5F", Address: "興隆路", Community: "寶來", Tags: []string{"優選好屋", "近捷運"}}, Detail: search.Detail{Info: map[string]string{"電梯": "無", "水費": "臺水繳費", "最短租期": "一年", "屋齡": "42年"}, Provided: []string{"冷氣"}, Missing: []string{"網路"}}}
 	_, e := a.db.Exec(`INSERT INTO notifications(listing_id,status,filter_names) VALUES('5','sent','["家庭"]')`)
 	must(t, e)
 	for mode, want := range map[string]string{
@@ -100,9 +102,9 @@ func TestListingFormat(t *testing.T) {
 func TestPriceHistoryFormat(t *testing.T) {
 	a := setup(t)
 	for i, rent := range []int{25000, 23000, 24000} {
-		must(t, save(a.db, listing{ID: "5", Seen: time.Date(2026, 12, 15+3*i, 1, 0, 0, 0, time.UTC).UnixMilli(), Rent: rent}, ""))
+		must(t, save(a.db, search.Listing{ID: "5", Seen: time.Date(2026, 12, 15+3*i, 1, 0, 0, 0, time.UTC).UnixMilli(), Rent: rent}, ""))
 	}
-	text, _ := a.history("5", a.cfg.Load().zone, 0)
+	text, _ := a.history("5", a.cfg.Load().Zone, 0)
 	if text != "租金紀錄（元／月）\n12/21 09:00  24,000（+1,000）\n12/18 09:00  23,000（−2,000）\n12/15 09:00  25,000（首次記錄）" {
 		t.Fatal(text)
 	}
@@ -155,7 +157,7 @@ func TestFavoriteNavigation(t *testing.T) {
 	})}
 	for i := 1; i <= 11; i++ {
 		id := strconv.Itoa(i)
-		l := listing{ID: id, Title: "物件" + id, Seen: 1}
+		l := search.Listing{ID: id, Title: "物件" + id, Seen: 1}
 		if i <= 2 {
 			l.Photos = []string{"https://invalid.test/a", "https://invalid.test/b"}[:i]
 		}
@@ -219,12 +221,12 @@ func TestFavoriteNavigation(t *testing.T) {
 
 func TestRulesQuote(t *testing.T) {
 	a := setup(t)
-	base := strings.ReplaceAll(string(a.cfg.Load().raw), "家庭", "🏠家")
+	base := strings.ReplaceAll(string(a.cfg.Load().Raw), "家庭", "🏠家")
 	before, rest, _ := strings.Cut(base, "search:\n")
 	item, after, _ := strings.Cut(rest, "\nfilters:")
 	for _, size := range []int{1, 30} {
 		raw := before + "search:\n" + strings.Repeat(item+"\n", size) + "filters:" + after
-		cfg, err := parseConfig([]byte(raw))
+		cfg, err := search.Parse([]byte(raw))
 		must(t, err)
 		a.cfg.Store(cfg)
 		var u update
@@ -294,30 +296,30 @@ filters:
   禁菸: {excluded_keywords: [可吸菸]}
   捷運: {}
 `
-	c, err := parseConfig([]byte(raw))
+	c, err := search.Parse([]byte(raw))
 	must(t, err)
-	if len(c.plans) != 1 {
-		t.Fatal("name changed query planning", c.plans)
+	if len(c.Plans) != 1 {
+		t.Fatal("name changed query planning", c.Plans)
 	}
-	l := listing{ID: "7", Title: "可吸菸", Seen: 1, Rent: 20000, URL: "https://invalid.test/7"}
-	ok, groups := match(l, c.plans["regionid=3"])
+	l := search.Listing{ID: "7", Title: "可吸菸", Seen: 1, Rent: 20000, URL: "https://invalid.test/7"}
+	ok, groups := search.Match(l, c.Plans["regionid=3"])
 	if !ok {
 		t.Fatal("expected match")
 	}
 	must(t, save(a.db, l, ""))
-	must(t, finish(a.db, c, "first", map[string]searchMatches{l.ID: groups}))
-	must(t, finish(a.db, c, "later", map[string]searchMatches{l.ID: {"改名": {}}}))
+	must(t, finish(a.db, c, "first", map[string]search.Matches{l.ID: groups}))
+	must(t, finish(a.db, c, "later", map[string]search.Matches{l.ID: {"改名": {}}}))
 	check(t, a, "SELECT count(*) FROM notifications", 1)
-	for _, mode := range formats {
+	for _, mode := range search.Formats {
 		text, _ := a.card(l, mode)
 		if !strings.HasPrefix(text, "找到 合租 符合篩選 好多室友、室友一起 的結果\n找到 通勤 符合篩選 捷運 的結果\n") {
 			t.Fatal(text)
 		}
 	}
-	if matchHeading(searchMatches{"合租": {}}) != "找到 合租 符合條件的結果" {
+	if matchHeading(search.Matches{"合租": {}}) != "找到 合租 符合條件的結果" {
 		t.Fatal("missing unfiltered name")
 	}
-	if _, err := parseConfig([]byte(strings.Replace(raw, "合租", "'   '", 1))); err == nil {
+	if _, err := search.Parse([]byte(strings.Replace(raw, "合租", "'   '", 1))); err == nil {
 		t.Fatal("accepted blank name")
 	}
 }

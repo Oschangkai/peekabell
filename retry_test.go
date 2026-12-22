@@ -8,16 +8,18 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
-func enqueuePhotos(t *testing.T, a *app, id string, n int) listing {
+func enqueuePhotos(t *testing.T, a *app, id string, n int) search.Listing {
 	t.Helper()
-	l := listing{ID: id, Title: "test", Seen: 1}
+	l := search.Listing{ID: id, Title: "test", Seen: 1}
 	for i := range n {
 		l.Photos = append(l.Photos, fmt.Sprintf("https://invalid.test/%d.jpg", i))
 	}
 	must(t, save(a.db, l, ""))
-	must(t, finish(a.db, a.cfg.Load(), "run", map[string]searchMatches{id: {"": {"filter"}}}))
+	must(t, finish(a.db, a.cfg.Load(), "run", map[string]search.Matches{id: {"": {"filter"}}}))
 	return l
 }
 
@@ -81,7 +83,7 @@ func TestPhotoRetry(t *testing.T) {
 				check(t, a, "SELECT count(*) FROM notification_parts", 1)
 				must(t, initialize(a.db))
 				a.cfg.Load().Telegram.Chat = -33
-				must(t, save(a.db, listing{ID: "7", Seen: 2, Photos: []string{"https://invalid.test/new"}}, ""))
+				must(t, save(a.db, search.Listing{ID: "7", Seen: 2, Photos: []string{"https://invalid.test/new"}}, ""))
 				must(t, a.drain(t.Context()))
 				check(t, a, "SELECT count(*) FROM notification_parts", 1)
 				time.Sleep(time.Minute)

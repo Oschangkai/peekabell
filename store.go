@@ -9,6 +9,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 //go:embed schema.sql
@@ -40,18 +42,18 @@ func initialize(db *sql.DB) error {
 }
 
 func encode(x any) string { b, _ := json.Marshal(x); return string(b) }
-func load(db *sql.DB, id string) (listing, error) {
-	l := listing{ID: id}
+func load(db *sql.DB, id string) (search.Listing, error) {
+	l := search.Listing{ID: id}
 	var s, p, d string
 	err := db.QueryRow(`SELECT last_seen_at,coalesce(detail_at,0),title,url,coalesce(rent,0),summary,photos,detail FROM listings WHERE id=?`, id).Scan(&l.Seen, &l.DetailAt, &l.Title, &l.URL, &l.Rent, &s, &p, &d)
 	if err != nil {
 		return l, err
 	}
-	err = errors.Join(json.Unmarshal([]byte(s), &l.summary), json.Unmarshal([]byte(p), &l.Photos), json.Unmarshal([]byte(d), &l.detail))
+	err = errors.Join(json.Unmarshal([]byte(s), &l.Summary), json.Unmarshal([]byte(p), &l.Photos), json.Unmarshal([]byte(d), &l.Detail))
 	return l, err
 }
 
-func save(db *sql.DB, l listing, filteredOn string) error {
+func save(db *sql.DB, l search.Listing, filteredOn string) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -77,7 +79,7 @@ func save(db *sql.DB, l listing, filteredOn string) error {
 	_, err = tx.Exec(`INSERT INTO listings VALUES(?,?,nullif(?,0),?,?,nullif(?,0),?,?,?)
  ON CONFLICT(id) DO UPDATE SET last_seen_at=excluded.last_seen_at,detail_at=excluded.detail_at,
  title=excluded.title,url=excluded.url,rent=excluded.rent,summary=excluded.summary,photos=excluded.photos,detail=excluded.detail`,
-		l.ID, l.Seen, l.DetailAt, l.Title, l.URL, l.Rent, encode(l.summary), encode(l.Photos), encode(l.detail))
+		l.ID, l.Seen, l.DetailAt, l.Title, l.URL, l.Rent, encode(l.Summary), encode(l.Photos), encode(l.Detail))
 	if err != nil {
 		return err
 	}
@@ -86,15 +88,15 @@ func save(db *sql.DB, l listing, filteredOn string) error {
 			return err
 		}
 	}
-	f := l.facts()
-	f.Evaluation = l.evaluation
+	f := l.Facts()
+	f.Evaluation = l.Evaluation
 	if _, err = tx.Exec("INSERT OR REPLACE INTO listing_facts VALUES(?,?,nullif(?,0),nullif(?,0))", l.ID, encode(f), l.Lat, l.Lng); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func finish(db *sql.DB, c *config, run string, matched map[string]searchMatches) error {
+func finish(db *sql.DB, c *search.Config, run string, matched map[string]search.Matches) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -186,23 +188,23 @@ func (a *app) setFavorite(id string, enabled bool) error {
 	return err
 }
 
-func encodeMatches(groups searchMatches) string {
+func encodeMatches(groups search.Matches) string {
 	if names, ok := groups[""]; ok && len(groups) == 1 {
 		return encode(names)
 	}
 	return encode(groups)
 }
 
-func (a *app) listingState(id string) (bool, searchMatches, error) {
+func (a *app) listingState(id string) (bool, search.Matches, error) {
 	var fav bool
 	var raw string
-	var names searchMatches
+	var names search.Matches
 	err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM favorites WHERE listing_id=?),coalesce((SELECT filter_names FROM notifications WHERE listing_id=?),'[]')", id, id).Scan(&fav, &raw)
 	if err == nil {
 		if strings.HasPrefix(raw, "[") {
 			var legacy []string
 			err = json.Unmarshal([]byte(raw), &legacy)
-			names = searchMatches{"": legacy}
+			names = search.Matches{"": legacy}
 		} else {
 			err = json.Unmarshal([]byte(raw), &names)
 		}

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func must(t *testing.T, e error) {
@@ -27,7 +29,7 @@ func setup(t *testing.T) *app {
 
 	b, e := os.ReadFile("config.example.yaml")
 	must(t, e)
-	c, e := parseConfig(b)
+	c, e := search.Parse(b)
 	must(t, e)
 	c.Telegram.Chat = -22
 	db, e := sql.Open("sqlite", ":memory:")
@@ -51,12 +53,12 @@ func check(t *testing.T, a *app, query string, want any) {
 func TestConfig(t *testing.T) {
 	a := setup(t)
 	c := a.cfg.Load()
-	if code, ok := optionCode("shopping", "8", "中科台中園區"); !ok || code != "22316,22317" {
+	if code, ok := search.OptionCode("shopping", "8", "中科台中園區"); !ok || code != "22316,22317" {
 		t.Fatal(code)
 	}
 	for _, pair := range [][2]string{{"板橋區", "大安區"}, {"max: 3", "max: 2"}, {"[家庭]", "[missing]"}, {"verbose: false", "verbose: \"false\""}, {"verbose: false", "verbose: false\nverbose: true"}, {"schedule:", "oops:"}, {"Asia/Taipei", "X/Y"}, {"@every 30m", "0 0"}, {"notify_on_first_scan: true", "notify_on_first_scan: never"}, {"scrape_on_startup: false", "scrape_on_startup: never"}} {
-		b := strings.Replace(string(c.raw), pair[0], pair[1], 1)
-		if _, e := parseConfig([]byte(b)); e == nil {
+		b := strings.Replace(string(c.Raw), pair[0], pair[1], 1)
+		if _, e := search.Parse([]byte(b)); e == nil {
 			t.Errorf("accepted %v", pair)
 		}
 	}
@@ -69,16 +71,16 @@ func TestConfig(t *testing.T) {
 		{"mrt: {line: 板南線, code: [板橋]}", 1, "mrtcoods=4274"},
 		{"business: 中科台中園區", 2, "busness="},
 	} {
-		b := strings.Replace(string(c.raw), "sections: [板橋區]", v.s, 1)
+		b := strings.Replace(string(c.Raw), "sections: [板橋區]", v.s, 1)
 		if v.n == 2 && strings.HasPrefix(v.s, "business") {
 			b = strings.Replace(b, "新北市", "台中市", 1)
 		}
-		cfg, e := parseConfig([]byte(b))
+		cfg, e := search.Parse([]byte(b))
 		must(t, e)
-		if len(cfg.plans) != v.n {
-			t.Fatal(cfg.plans)
+		if len(cfg.Plans) != v.n {
+			t.Fatal(cfg.Plans)
 		}
-		for q := range cfg.plans {
+		for q := range cfg.Plans {
 			if !strings.Contains(q, v.key) {
 				t.Fatal(q)
 			}
@@ -89,13 +91,13 @@ func TestConfig(t *testing.T) {
 func TestChange(t *testing.T) {
 	a := setup(t)
 	t.Chdir(t.TempDir())
-	must(t, os.WriteFile("config.yaml", a.cfg.Load().raw, 0600))
-	c, e := a.cfg.Load().change("telegram.chat_id", int64(-55))
+	must(t, os.WriteFile("config.yaml", a.cfg.Load().Raw, 0600))
+	c, e := a.cfg.Load().Change("telegram.chat_id", int64(-55))
 	must(t, e)
-	if c.Telegram.Chat != -55 || !strings.Contains(string(c.raw), "# /bind") {
-		t.Fatal(string(c.raw))
+	if c.Telegram.Chat != -55 || !strings.Contains(string(c.Raw), "# /bind") {
+		t.Fatal(string(c.Raw))
 	}
-	_, e = a.cfg.Load().change("verbose", true)
+	_, e = a.cfg.Load().Change("verbose", true)
 	if e == nil {
 		t.Fatal("overwrote changes")
 	}
@@ -107,23 +109,23 @@ const fixture = `<section class="info-board"><h1>測試</h1><div class="pattern"
 <script>window.__NUXT__=(function(a,b,c){return {positionRound:{lat:b,lng:c}}}("x,y",25.01,121.11));</script>`
 
 func TestDetail(t *testing.T) {
-	var l listing
-	must(t, l.parseDetail(strings.NewReader(fixture)))
-	if l.Lat != 25.01 || l.Lng != 121.11 || l.facts().Ping != 25.5 || l.facts().Lease != 6 || l.facts().Rooms != 3 {
+	var l search.Listing
+	must(t, parseDetail(&l, strings.NewReader(fixture)))
+	if l.Lat != 25.01 || l.Lng != 121.11 || l.Facts().Ping != 25.5 || l.Facts().Lease != 6 || l.Facts().Rooms != 3 {
 		t.Fatal(l)
 	}
-	r := condition{}
+	r := search.Condition{}
 	r.Facilities.Required = []string{"冷氣"}
 	r.Facilities.Excluded = []string{"電視"}
-	if !r.matches(l, l.facts()) {
+	if !r.Matches(l, l.Facts()) {
 		t.Fatal("unknown should pass")
 	}
 	r.Facilities.Required = []string{"電視"}
-	if r.matches(l, l.facts()) {
+	if r.Matches(l, l.Facts()) {
 		t.Fatal("explicit missing")
 	}
-	r.Facilities = required{Excluded: []string{"有冰箱"}}
-	if r.matches(l, l.facts()) {
+	r.Facilities = search.Required{Excluded: []string{"有冰箱"}}
+	if r.Matches(l, l.Facts()) {
 		t.Fatal("explicit excluded")
 	}
 }
@@ -205,14 +207,14 @@ func TestStop(t *testing.T) {
 func TestQueue(t *testing.T) {
 	a := setup(t)
 	c := a.cfg.Load()
-	l := listing{ID: "1", Title: "test"}
+	l := search.Listing{ID: "1", Title: "test"}
 	for i, r := range []int{25000, 25000, 0, 23000, 25000} {
 		l.Rent = r
 		l.Seen = int64(i + 1)
 		must(t, save(a.db, l, ""))
 	}
 	check(t, a, "SELECT count(*) FROM rent_history", 3)
-	matches := map[string]searchMatches{"1": {"": {"A", "B"}}}
+	matches := map[string]search.Matches{"1": {"": {"A", "B"}}}
 	commit := func() { must(t, finish(a.db, c, "run", matches)) }
 	commit()
 	calls := 0
@@ -263,7 +265,7 @@ func TestBaseline(t *testing.T) {
 	c := a.cfg.Load()
 	c.NotifyOnFirstScan = false
 	for i := 1; i <= 2; i++ {
-		must(t, finish(a.db, c, "r", map[string]searchMatches{fmt.Sprint(i): {}, "1": {}}))
+		must(t, finish(a.db, c, "r", map[string]search.Matches{fmt.Sprint(i): {}, "1": {}}))
 	}
 	check(t, a, "SELECT listing_id FROM baseline_ids", "1")
 	check(t, a, "SELECT listing_id FROM notifications", "2")
@@ -291,7 +293,7 @@ func TestPermissions(t *testing.T) {
 }
 
 func TestBranches(t *testing.T) {
-	cfg, e := parseConfig([]byte(`database: test.db
+	cfg, e := search.Parse([]byte(`database: test.db
 timezone: Asia/Taipei
 schedule: "0 * * * *"
 search:
@@ -303,21 +305,21 @@ filters:
   C: {tags: {required: [近捷運]}}
 `))
 	must(t, e)
-	branches := cfg.plans["regionid=3"]
-	l := listing{}
-	ok, names := match(l, branches)
+	branches := cfg.Plans["regionid=3"]
+	l := search.Listing{}
+	ok, names := search.Match(l, branches)
 	if !ok || !slices.Equal(names[""], []string{"A", "B", "C"}) {
 		t.Fatal(names)
 	}
 	l.Missing = []string{"冰箱"}
 	l.CompleteTags = true
 	l.Tags = []string{"近捷運"}
-	ok, names = match(l, branches)
+	ok, names = search.Match(l, branches)
 	if !ok || !slices.Equal(names[""], []string{"A", "C"}) {
 		t.Fatal(names)
 	}
 	l.Tags = []string{"近捷運站"}
-	if ok, _ = match(l, branches); ok {
+	if ok, _ = search.Match(l, branches); ok {
 		t.Fatal("required tag must match exactly")
 	}
 }
@@ -370,7 +372,7 @@ func TestPhotoFallback(t *testing.T) {
 }
 
 func TestFirstScanConfig(t *testing.T) {
-	raw := string(setup(t).cfg.Load().raw)
+	raw := string(setup(t).cfg.Load().Raw)
 	raw = strings.Replace(raw, "scrape_on_startup: false\nnotify_on_first_scan: true\n", "", 1)
 	for _, tt := range []struct {
 		input           string
@@ -381,14 +383,14 @@ func TestFirstScanConfig(t *testing.T) {
 		{"initial_scan: baseline", false, false},
 		{"scrape_on_startup: true\nnotify_on_first_scan: false", true, false},
 	} {
-		c, err := parseConfig([]byte(raw + "\n" + tt.input))
+		c, err := search.Parse([]byte(raw + "\n" + tt.input))
 		must(t, err)
 		if c.ScrapeOnStartup != tt.startup || c.NotifyOnFirstScan != tt.notify {
 			t.Fatal(tt.input)
 		}
 	}
 	for _, input := range []string{"initial_scan: never", "initial_scan: baseline\nnotify_on_first_scan: true"} {
-		if _, err := parseConfig([]byte(raw + "\n" + input)); err == nil {
+		if _, err := search.Parse([]byte(raw + "\n" + input)); err == nil {
 			t.Fatal(input)
 		}
 	}

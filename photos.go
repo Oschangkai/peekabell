@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 // Keep the supplied URL intact, including any watermark and query parameters.
@@ -118,11 +120,11 @@ func (a *album) previews(doc *goquery.Document) {
 }
 
 // A list cover or a partial detail response must not replace a cached album.
-func (l *listing) mergePhotos(old listing) {
+func mergePhotos(l *search.Listing, old search.Listing) {
 	if len(old.Photos) == 0 {
 		return
 	}
-	if len(l.Photos) == 0 || !l.hasAlbum && old.DetailAt != 0 {
+	if len(l.Photos) == 0 || !l.HasAlbum && old.DetailAt != 0 {
 		l.Photos = old.Photos
 		return
 	}

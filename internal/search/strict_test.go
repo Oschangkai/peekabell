@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"net/url"
@@ -24,12 +24,12 @@ filters:
     notice: [男女皆可]
     fitment: [新裝潢]
 `
-	c, err := parseConfig([]byte(raw))
+	c, err := Parse([]byte(raw))
 	must(t, err)
-	if len(c.plans) != 2 {
-		t.Fatal(c.plans)
+	if len(c.Plans) != 2 {
+		t.Fatal(c.Plans)
 	}
-	for query, branches := range c.plans {
+	for query, branches := range c.Plans {
 		q, err := url.ParseQuery(query)
 		must(t, err)
 		if q.Get("other") != "non-social-housing" {
@@ -47,17 +47,24 @@ filters:
 		default:
 			t.Fatal(q)
 		}
-		l := listing{}
+		l := Listing{}
 		l.Missing = []string{"衣櫃"}
-		if ok, _ := match(l, branches); ok {
+		if ok, _ := Match(l, branches); ok {
 			t.Fatal("local filtering skipped")
 		}
 	}
 	for _, mode := range []string{"", "strict_search: false"} {
-		cfg, err := parseConfig([]byte(strings.Replace(raw, "strict_search: true", mode, 1)))
+		cfg, err := Parse([]byte(strings.Replace(raw, "strict_search: true", mode, 1)))
 		must(t, err)
-		if len(cfg.plans) != 1 || len(cfg.plans["regionid=3"]) != 3 {
-			t.Fatal(cfg.plans)
+		if len(cfg.Plans) != 1 || len(cfg.Plans["regionid=3"]) != 3 {
+			t.Fatal(cfg.Plans)
 		}
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }

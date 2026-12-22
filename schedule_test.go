@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func TestSecretFiles(t *testing.T) {
@@ -34,27 +36,27 @@ func TestSecretFiles(t *testing.T) {
 func TestSchedule(t *testing.T) {
 	a := setup(t)
 	c := a.cfg.Load()
-	if c.Schedule != defaultSchedule {
+	if c.Schedule != search.DefaultSchedule {
 		t.Fatal("example does not use default interval")
 	}
-	now := time.Date(2026, 12, 21, 10, 29, 17, 0, c.zone)
-	if c.nextScrape(now) != now.Add(30*time.Minute) {
+	now := time.Date(2026, 12, 21, 10, 29, 17, 0, c.Zone)
+	if c.NextScrape(now) != now.Add(30*time.Minute) {
 		t.Fatal("unexpected startup delay")
 	}
-	raw := strings.Replace(string(c.raw), "schedule: \"@every 30m\"\n", "", 1)
-	cfg, e := parseConfig([]byte(raw))
+	raw := strings.Replace(string(c.Raw), "schedule: \"@every 30m\"\n", "", 1)
+	cfg, e := search.Parse([]byte(raw))
 	must(t, e)
-	if !cfg.nextScrape(now).IsZero() {
+	if !cfg.NextScrape(now).IsZero() {
 		t.Fatal("unbound schedule")
 	}
 	cfg.Telegram.Chat = 17
-	if cfg.nextScrape(now) != now.Add(30*time.Minute) {
+	if cfg.NextScrape(now) != now.Add(30*time.Minute) {
 		t.Fatal("missing default")
 	}
-	cfg, e = parseConfig([]byte(strings.Replace(string(c.raw), defaultSchedule, "0 12 * * *", 1)))
+	cfg, e = search.Parse([]byte(strings.Replace(string(c.Raw), search.DefaultSchedule, "0 12 * * *", 1)))
 	must(t, e)
 	cfg.Telegram.Chat = 17
-	if got := cfg.nextScrape(now); got.Hour() != 12 || got.Minute() != 0 {
+	if got := cfg.NextScrape(now); got.Hour() != 12 || got.Minute() != 0 {
 		t.Fatal(got)
 	}
 }

@@ -4,6 +4,7 @@ FROM tools AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+COPY internal/ internal/
 COPY *.go schema.sql config.example.yaml ./
 COPY spec/data/ spec/data/
 RUN --mount=type=cache,target=/root/.cache/go-build go generate .

@@ -17,7 +17,7 @@ func (a *app) runScrape(ctx context.Context, opts scrapeOptions) error {
 	manual := opts.manual
 	start := time.Now()
 	run := strconv.FormatInt(start.UnixNano(), 10)
-	scrapeLog.info("started", "開始爬取", "run", run, "manual", manual, "queries", len(c.plans))
+	scrapeLog.info("started", "開始爬取", "run", run, "manual", manual, "queries", len(c.Plans))
 	report := func(text string) {
 		a.mu.Lock()
 		a.progress = text
@@ -28,7 +28,7 @@ func (a *app) runScrape(ctx context.Context, opts scrapeOptions) error {
 		}
 	}
 	defer func() { a.mu.Lock(); a.progress = ""; a.mu.Unlock() }()
-	report(fmt.Sprintf("開始爬取，共 %d 組查詢", len(c.plans)))
+	report(fmt.Sprintf("開始爬取，共 %d 組查詢", len(c.Plans)))
 	source := a.source
 	source.confirmed = manual && opts.confirmed
 	source.onCounts = func(delta counts) {

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func TestInterruptedStats(t *testing.T) {
@@ -115,7 +117,7 @@ func TestEmptyFirstScan(t *testing.T) {
 	must(t, err)
 	check(t, a, "SELECT initial_complete FROM scan_state", 1)
 	check(t, a, "SELECT sum(scraped) FROM daily_stats", 0)
-	must(t, finish(a.db, cfg, "next", map[string]searchMatches{"7": {}}))
+	must(t, finish(a.db, cfg, "next", map[string]search.Matches{"7": {}}))
 	check(t, a, "SELECT listing_id FROM notifications", 7)
 }
 
@@ -124,7 +126,7 @@ func TestStatsRollback(t *testing.T) {
 	_, err := a.db.Exec(`CREATE TRIGGER fail_save BEFORE INSERT ON listings
  BEGIN SELECT RAISE(ABORT, 'save failed'); END`)
 	must(t, err)
-	if err := save(a.db, listing{ID: "7", Seen: 1}, "2026-12-21"); err == nil {
+	if err := save(a.db, search.Listing{ID: "7", Seen: 1}, "2026-12-21"); err == nil {
 		t.Fatal("expected save failure")
 	}
 	check(t, a, "SELECT count(*) FROM daily_stats", 0)
@@ -134,7 +136,7 @@ func TestStatsRollback(t *testing.T) {
 func TestListingQueries(t *testing.T) {
 	a := setup(t)
 	for i, rent := range []int{25000, 23000} {
-		must(t, save(a.db, listing{ID: "7", Title: "test", Seen: int64(i + 1), Rent: rent}, ""))
+		must(t, save(a.db, search.Listing{ID: "7", Title: "test", Seen: int64(i + 1), Rent: rent}, ""))
 	}
 	must(t, a.setFavorite("7", true))
 	must(t, a.setFavorite("7", true))

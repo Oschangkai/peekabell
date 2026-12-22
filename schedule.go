@@ -4,19 +4,9 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
-
-const defaultSchedule = "@every 30m"
-
-func (c *config) nextScrape(now time.Time) time.Time {
-	if c.Telegram.Chat == 0 {
-		return time.Time{}
-	}
-	if c.timer == nil {
-		return now.Add(roundGap)
-	}
-	return c.timer.Next(now.In(c.zone))
-}
 
 func (a *app) serve(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -53,12 +43,12 @@ func (a *app) serve(ctx context.Context) error {
 
 	done := make(chan bool, 1)
 	busy := false
-	scheduleNext := func(c *config) time.Time {
-		next := c.nextScrape(time.Now())
+	scheduleNext := func(c *search.Config) time.Time {
+		next := c.NextScrape(time.Now())
 		if next.IsZero() {
 			scheduleLog.info("unbound", "等待 /bind，尚未啟用排程")
 		} else {
-			scheduleLog.info("next", "下次排程", "schedule", c.Schedule, "at", next.In(c.zone).Format(time.RFC3339))
+			scheduleLog.info("next", "下次排程", "schedule", c.Schedule, "at", next.In(c.Zone).Format(time.RFC3339))
 		}
 		return next
 	}
@@ -93,7 +83,7 @@ func (a *app) serve(ctx context.Context) error {
 			}
 		case success := <-done:
 			busy = false
-			if c := a.cfg.Load(); success && c.timer == nil {
+			if c := a.cfg.Load(); success && c.Timer == nil {
 				next = scheduleNext(c)
 			}
 			select {
@@ -102,7 +92,7 @@ func (a *app) serve(ctx context.Context) error {
 			}
 			continue
 		case <-tick:
-			next = a.cfg.Load().nextScrape(time.Now())
+			next = a.cfg.Load().NextScrape(time.Now())
 			if busy {
 				scheduleLog.info("skipped", "前一輪尚未完成，略過排程")
 				continue

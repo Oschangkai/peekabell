@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func (a *app) notificationCount(run string) (int, error) {
@@ -25,13 +27,13 @@ func (a *app) retryNotification(id string, at time.Time) error {
 	return err
 }
 
-func (a *app) sent(id, run string, c *config, mid int64, photos []string) error {
+func (a *app) sent(id, run string, c *search.Config, mid int64, photos []string) error {
 	tx, err := a.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	now := time.Now().In(c.zone)
+	now := time.Now().In(c.Zone)
 	res, err := tx.Exec("UPDATE notifications SET status='sent',sent_at=?,chat_id=?,message_id=?,retry_at=NULL WHERE listing_id=? AND status='sending'", now.UnixMilli(), c.Telegram.Chat, mid, id)
 	if err != nil {
 		return err

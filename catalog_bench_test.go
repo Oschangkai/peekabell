@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"testing"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func BenchmarkInitialize(b *testing.B) {
@@ -20,6 +22,6 @@ func BenchmarkInitialize(b *testing.B) {
 
 func BenchmarkOptionCode(b *testing.B) {
 	for b.Loop() {
-		optionCode("section", "3", "新店區")
+		search.OptionCode("section", "3", "新店區")
 	}
 }

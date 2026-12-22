@@ -1,5 +1,7 @@
 package main
 
+//go:generate go run gen_catalog.go
+
 import (
 	"context"
 	"database/sql"
@@ -9,6 +11,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 const nestDomain = "591.com.tw"
@@ -18,7 +22,7 @@ type app struct {
 	bot    bot
 	source nest
 
-	cfg         atomic.Pointer[config]
+	cfg         atomic.Pointer[search.Config]
 	admins      map[int64]bool
 	start       time.Time
 	retryAfter  time.Time

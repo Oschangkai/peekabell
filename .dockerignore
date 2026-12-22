@@ -6,4 +6,5 @@
 !spec/data/*.yaml
 !config.example.yaml
 
-catalog_gen.go
+!internal/**/*.go
+internal/search/catalog_gen.go

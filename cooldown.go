@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func (n nest) pause(d time.Duration) error {
@@ -31,7 +33,7 @@ func (n nest) cooldown(now time.Time) (scrapeCooldown, error) {
 		return scrapeCooldown{}, nil
 	}
 	// get still enforces the per-request delay. A longer backoff blocks confirmation.
-	return scrapeCooldown{until: until, canConfirm: round > now.UnixMilli() && request <= now.Add(maxGapSeconds*time.Second).UnixMilli()}, nil
+	return scrapeCooldown{until: until, canConfirm: round > now.UnixMilli() && request <= now.Add(search.MaxGapSeconds*time.Second).UnixMilli()}, nil
 }
 
 func (n nest) beginRound(zone *time.Location) error {
@@ -42,6 +44,6 @@ func (n nest) beginRound(zone *time.Location) error {
 	if limit.until != 0 && !(n.confirmed && limit.canConfirm) {
 		return fmt.Errorf("冷卻中，下次可爬取時間 %s", time.UnixMilli(limit.until).In(zone).Format(time.DateTime))
 	}
-	_, err = n.db.Exec("UPDATE throttle SET round_at=?", time.Now().Add(roundGap).UnixMilli())
+	_, err = n.db.Exec("UPDATE throttle SET round_at=?", time.Now().Add(search.RoundGap).UnixMilli())
 	return err
 }

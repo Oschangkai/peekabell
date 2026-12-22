@@ -59,7 +59,7 @@ $RECYCLE.BIN/
 /peekabell.log
 
 # Generated search catalog
-/catalog_gen.go
+/internal/search/catalog_gen.go
 
 # GoReleaser output
 /dist/

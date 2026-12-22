@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func secret(key string) (string, error) {
@@ -58,7 +60,7 @@ func execute(ctx context.Context, args []string) error {
 	default:
 		return errors.New("用法：peekabell [check | plan | scrape | explain <ID> | --id-only]")
 	}
-	appLog.info("started", "Peekabell 啟動", "mode", first(mode, "serve"))
+	appLog.info("started", "Peekabell 啟動", "mode", search.First(mode, "serve"))
 	defer appLog.info("stopped", "Peekabell 結束")
 	a := &app{start: time.Now()}
 	offline := mode == "check" || mode == "plan" || mode == "explain"
@@ -92,9 +94,9 @@ func execute(ctx context.Context, args []string) error {
 		}
 	}
 	raw, err := os.ReadFile("config.yaml")
-	var c *config
+	var c *search.Config
 	if err == nil {
-		c, err = parseConfig(raw)
+		c, err = search.Parse(raw)
 	}
 	if err != nil {
 		configLog.failure("invalid", "設定檢查失敗", "error", err)
@@ -105,13 +107,13 @@ func execute(ctx context.Context, args []string) error {
 		}
 		return fmt.Errorf("config.yaml: %w", err)
 	}
-	configLog.info("validated", "設定檢查通過", "queries", len(c.plans), "bound", c.Telegram.Chat != 0, "verbose", c.Verbose)
+	configLog.info("validated", "設定檢查通過", "queries", len(c.Plans), "bound", c.Telegram.Chat != 0, "verbose", c.Verbose)
 	if mode == "plan" {
-		fmt.Print(scrapePlan(c))
+		fmt.Print(search.Plan(c))
 		return nil
 	}
 	if mode == "check" {
-		fmt.Printf("設定有效，共 %d 組查詢\n", len(c.plans))
+		fmt.Printf("設定有效，共 %d 組查詢\n", len(c.Plans))
 		return nil
 	}
 	a.cfg.Store(c)
@@ -140,8 +142,8 @@ func execute(ctx context.Context, args []string) error {
 		return err
 	}
 	dbLog.info("ready", "資料庫已就緒")
-	base := strings.TrimRight(first(os.Getenv("NEST_BASE_URL"), "https://rent."+nestDomain), "/")
-	bff := first(os.Getenv("NEST_BFF_URL"), "https://bff-house."+nestDomain+"/v3/web/rent/list")
+	base := strings.TrimRight(search.First(os.Getenv("NEST_BASE_URL"), "https://rent."+nestDomain), "/")
+	bff := search.First(os.Getenv("NEST_BFF_URL"), "https://bff-house."+nestDomain+"/v3/web/rent/list")
 	if !endpoint(base) || !endpoint(bff) {
 		return errors.New("Nest 網址無效")
 	}

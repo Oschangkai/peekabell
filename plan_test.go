@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func TestScrapePlan(t *testing.T) {
@@ -26,10 +28,10 @@ filters:
 		if strict {
 			data = strings.Replace(raw, "region:", "strict_search: true\n    region:", 1)
 		}
-		c, err := parseConfig([]byte(data))
+		c, err := search.Parse([]byte(data))
 		must(t, err)
-		text := scrapePlan(c)
-		if text != scrapePlan(c) {
+		text := search.Plan(c)
+		if text != search.Plan(c) {
 			t.Fatal("unstable plan")
 		}
 		for _, want := range []string{"搜尋：新北市｜板南線 → 板橋，1000 公尺內｜月租 10000～30000", "月租 10000～30000", "通勤 ／ 共同 ＋ A", "共同 ＋ B", "- 排除關鍵字：短租", "- 排除設備：電視", "- 必備設備：冰箱、衣櫃"} {
@@ -38,10 +40,10 @@ filters:
 			}
 		}
 		if strict {
-			if !strings.Contains(text, "查詢 1/2｜通勤 ／ 共同 ＋ ") || !strings.Contains(text, "（strict_search=true）\n搜尋：") || !strings.Contains(text, "&firstRow=0\n離線過濾：\n- ") || len(c.plans) != 2 || !strings.Contains(text, "option=cold") || !strings.Contains(text, "option=icebox") {
+			if !strings.Contains(text, "查詢 1/2｜通勤 ／ 共同 ＋ ") || !strings.Contains(text, "（strict_search=true）\n搜尋：") || !strings.Contains(text, "&firstRow=0\n離線過濾：\n- ") || len(c.Plans) != 2 || !strings.Contains(text, "option=cold") || !strings.Contains(text, "option=icebox") {
 				t.Fatal(text)
 			}
-		} else if strings.Count(text, "離線過濾：通勤") != 2 || strings.Count(text, "參數：") != 1 || len(c.plans) != 1 || strings.Contains(text, "option=") {
+		} else if strings.Count(text, "離線過濾：通勤") != 2 || strings.Count(text, "參數：") != 1 || len(c.Plans) != 1 || strings.Contains(text, "option=") {
 			t.Fatal(text)
 		}
 		for _, line := range strings.Split(text, "\n") {
@@ -49,7 +51,7 @@ filters:
 				t.Fatal(line)
 			}
 		}
-		for q := range c.plans {
+		for q := range c.Plans {
 			if strings.Count(text, q+"&firstRow=0") != 1 {
 				t.Fatal(text)
 			}
@@ -68,10 +70,10 @@ func TestPlanCLI(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatal(entries)
 	}
-	c, err := parseConfig(raw)
+	c, err := search.Parse(raw)
 	must(t, err)
-	text := scrapePlan(c)
-	if len(c.plans) != 2 || strings.Count(text, "板橋區") != 1 || strings.Count(text, "新店區") != 1 {
+	text := search.Plan(c)
+	if len(c.Plans) != 2 || strings.Count(text, "板橋區") != 1 || strings.Count(text, "新店區") != 1 {
 		t.Fatal(text)
 	}
 	must(t, os.WriteFile("config.yaml", []byte("search: []"), 0600))
