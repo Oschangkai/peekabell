@@ -46,12 +46,34 @@ jobs:
       - uses: ./.github/actions/test
         with:
           deploy-key: ${{ secrets.SPEC_DEPLOY_KEY }}
+      - name: Verify catalog and isolate its checkout during packaging
+        run: |
+          test "$(git -C spec rev-parse HEAD)" = "$(git rev-parse HEAD:spec)"
+          changes=$(git -C spec status --porcelain -- data)
+          if [[ -n "$changes" ]]; then
+            echo "::error::Catalog changed during generation or tests"
+            exit 1
+          fi
+          # GoReleaser only needs catalog_gen.go. Keep the nested repository
+          # outside the working tree until Docker needs the source data.
+          test -s catalog_gen.go
+          git status --porcelain || echo "::warning::Git status failed with the nested checkout present"
+          mv spec "$RUNNER_TEMP/release-spec"
+          mkdir spec
+          git status --porcelain
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: v2.20.6
           args: release --clean --skip=publish
         env:
           GORELEASER_CURRENT_TAG: ${{ env.TAG }}
+      - name: Restore catalog checkout for Docker and checkout cleanup
+        if: always()
+        run: |
+          if [[ -d "$RUNNER_TEMP/release-spec" ]]; then
+            rmdir spec
+            mv "$RUNNER_TEMP/release-spec" spec
+          fi
       - name: Check all seven archives
         working-directory: dist
         run: |
