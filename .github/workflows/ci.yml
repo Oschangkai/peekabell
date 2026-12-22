@@ -1,20 +1,28 @@
 name: Go
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
-  test:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          submodules: true
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: test -z "$(gofmt -l *.go)"
-      - run: go generate .
-      - run: go vet ./...
-      - run: go test -race ./...
-      - run: docker build -t peekabell .
+          cache: false
+      - run: test -z "$(gofmt -l ./*.go)"
+      - run: go mod download && go mod verify
+      - name: Test with private catalog
+        if: github.event_name == 'push'
+        uses: ./.github/actions/test
+        with:
+          deploy-key: ${{ secrets.SPEC_DEPLOY_KEY }}
+      - name: Build image
+        if: github.event_name == 'push'
+        run: docker build -t peekabell .

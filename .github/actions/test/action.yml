@@ -1,0 +1,23 @@
+name: Test with pinned catalog
+description: Fetch only the catalog at the spec gitlink and run offline checks
+inputs:
+  deploy-key:
+    description: Read-only SSH key for peekabell-spec
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: spec
+      shell: bash
+      run: echo "sha=$(git rev-parse HEAD:spec)" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v6
+      with:
+        repository: Oschangkai/peekabell-spec
+        ref: ${{ steps.spec.outputs.sha }}
+        ssh-key: ${{ inputs.deploy-key }}
+        path: spec
+        sparse-checkout: data
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+    - shell: bash
+      run: make test

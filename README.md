@@ -167,3 +167,19 @@ make test
 ```
 
 Tests use an in-memory SQLite database, simulated time, and local HTTP responses. Keep automated tests offline. See the [SQL schema](schema.sql) and [configuration reference](config.md).
+
+## Releases
+
+GitHub Actions builds macOS and Windows for AMD64 and ARM64, plus Linux for AMD64, ARM64 and ARMv7. On a Raspberry Pi 3B+, use `linux_arm64` for a 64-bit OS or `linux_armv7` for a 32-bit OS. Download the matching archive and `checksums.txt` from the same release. Compare the archive's SHA-256 with its entry before extracting it. Each archive includes the executable, the example configuration and both configuration guides.
+
+The image `ghcr.io/oschangkai/peekabell:latest` supports all three Linux targets. Replace `build: .` in Compose with `image: ghcr.io/oschangkai/peekabell:latest` to use it. For a reproducible deployment, use the full `ghcr.io/…@sha256:…` reference from the release's `digests.txt`. GitHub release immutability does not lock registry tags.
+
+### Maintainer setup
+
+1. Add a read-only deploy key to the private catalog repository and save its private half as the Actions secret `SPEC_DEPLOY_KEY` in this repository. Push the referenced catalog commit before pushing the corresponding application commit. CI and releases check out the exact revision recorded by the submodule.
+2. Enable **Settings → General → Releases → Enable release immutability** before publishing. Allow the workflow to write releases and GHCR packages. Protect `main` and restrict creation of `v*` tags to trusted maintainers. Pull requests run formatting and module checks without the deploy key. Pushes to `main` also run the offline tests and build the image.
+3. Push a stable tag such as `v0.1.0` on a commit reachable from `main`. Alternatively, run **Actions → Release → Run workflow** from `main` with an existing tag. Use a new version for each published release.
+
+The workflow tests the tagged code, packages seven archives with GoReleaser, creates a draft, pushes the multi-platform image by digest and checks its platforms. It verifies GitHub's SHA-256 values for all nine attachments before tagging the image with the version and publishing the draft. It then updates `latest`. There is no separate signing step.
+
+If a run fails, inspect any draft and registry version before retrying. The workflow refuses to replace an existing version tag. If only the final `latest` update failed, use `docker buildx imagetools create -t ghcr.io/oschangkai/peekabell:latest "$(cat digests.txt)"` with the published digest and registry write access.

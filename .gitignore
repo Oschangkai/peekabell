@@ -60,3 +60,6 @@ $RECYCLE.BIN/
 
 # Generated search catalog
 /catalog_gen.go
+
+# GoReleaser output
+/dist/
