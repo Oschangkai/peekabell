@@ -6,7 +6,7 @@ A little ding when a new rental pops up.
 
 ## Quick start with Docker Compose
 
-Run these commands from the project root as a non-root user. Building from source requires access to the private search catalog. If you have access, run `git submodule update --init` after cloning. If you already have a compiled binary, skip the build step in [Run the binary directly](#run-the-binary-directly).
+Run these commands as a non-root user in the directory containing `compose.yaml` and `config.example.yaml`. Compose pulls the published image from GHCR. You can also [run the binary directly](#run-the-binary-directly).
 
 ### 1. Create the configuration and secret files
 
@@ -14,19 +14,13 @@ Run these commands from the project root as a non-root user. Building from sourc
 umask 077
 mkdir -p data secrets
 cp -n config.example.yaml data/config.yaml
-cp -n .env.example .env
 touch secrets/telegram_bot_token secrets/telegram_allowed_user_ids
 export HOST_UID="$(id -u)" HOST_GID="$(id -g)"
 ```
 
-Put the bot token alone on one line in `secrets/telegram_bot_token`. Leave `secrets/telegram_allowed_user_ids` empty until you know your Telegram user ID. Keep both files private. Compose mounts `./secrets` read-only at `/run/secrets`. The two settings in [`.env.example`](.env.example) contain **paths**.
+Put the bot token alone on one line in `secrets/telegram_bot_token`. Leave `secrets/telegram_allowed_user_ids` empty until you know your Telegram user ID. Keep both files private. Compose mounts only these two files as read-only secrets under `/run/secrets`. The service sets both `_FILE` paths in [compose.yaml](compose.yaml).
 
-```dotenv
-TELEGRAM_BOT_TOKEN_FILE=/run/secrets/telegram_bot_token
-TELEGRAM_ALLOWED_USER_ID_FILE=/run/secrets/telegram_allowed_user_ids
-```
-
-If you already have a `.env`, add those settings yourself. You can also save the numeric values of `HOST_UID` and `HOST_GID` there to keep file permissions consistent across shells.
+To keep file permissions consistent across shells, save the numeric output of `id -u` and `id -g` as `HOST_UID` and `HOST_GID` in `.env`. See [.env.example](.env.example).
 
 ### 2. Choose your search and check it offline
 
@@ -39,7 +33,8 @@ Set `strict_search: true` on an individual search to send supported required ame
 The first complete scrape of a new database sends all matches by default. Set `notify_on_first_scan: false` beforehand to remember those matches without sending alerts. This applies even if you trigger the first scrape manually. Restarting the service keeps the same history.
 
 ```sh
-docker compose build
+docker compose config -q
+docker compose pull
 docker compose run --rm peekabell check
 ```
 
@@ -58,9 +53,9 @@ Have each admin send `/id` to the bot in a private chat. Save their **user IDs**
 987654321
 ```
 
-A single ID still works. The file and the optional environment variable `TELEGRAM_ALLOWED_USER_ID=123456789,987654321` accept commas or newlines. The file takes precedence. Blank lines and duplicate IDs are ignored. Invalid IDs stop startup. An empty list enables ID-only mode for the service.
+A single ID still works. Separate IDs in the file with commas or newlines. Blank lines and duplicate IDs are ignored. Invalid IDs stop startup. An empty list enables ID-only mode for the service.
 
-All admins have equal access to the same settings, favorites, and notification chat. Any admin can rebind the chat or confirm the latest scrape prompt in it. Restart the service after changing admins. Press Ctrl+C to stop ID-only mode.
+All admins have equal access to the same settings, favorites, and notification chat. Any admin can rebind the chat or confirm the latest scrape prompt in it. After editing the admin file, run `docker compose up -d --force-recreate` to remount it. Press Ctrl+C to stop ID-only mode.
 
 ```sh
 docker compose up -d
@@ -160,7 +155,7 @@ grep -E ' run=42( |$)' peekabell.log
 
 ## Development
 
-Run `make build` to regenerate the search catalog and compile Peekabell. Without Make, run `go generate . && go build -trimpath -o peekabell .`. Git ignores `catalog_gen.go`. Docker and CI regenerate it from the private search catalog. The binary looks up search codes directly in compiled Go code. It still reads your own `config.yaml` at startup.
+Source builds require access to the private catalog. Run `git submodule update --init` after cloning. Run `make build` to regenerate the search catalog and compile Peekabell. Without Make, run `go generate . && go build -trimpath -o peekabell .`. Git ignores `catalog_gen.go`. Docker and CI regenerate it from the private search catalog. The binary looks up search codes directly in compiled Go code. It still reads your own `config.yaml` at startup.
 
 ```sh
 make test
@@ -172,7 +167,7 @@ Tests use an in-memory SQLite database, simulated time, and local HTTP responses
 
 GitHub Actions builds macOS and Windows for AMD64 and ARM64, plus Linux for AMD64, ARM64 and ARMv7. On a Raspberry Pi 3B+, use `linux_arm64` for a 64-bit OS or `linux_armv7` for a 32-bit OS. Download the matching archive and `checksums.txt` from the same release. Compare the archive's SHA-256 with its entry before extracting it. Each archive includes the executable, the example configuration and both configuration guides.
 
-The image `ghcr.io/oschangkai/peekabell:latest` supports all three Linux targets. Replace `build: .` in Compose with `image: ghcr.io/oschangkai/peekabell:latest` to use it. For a reproducible deployment, use the full `ghcr.io/…@sha256:…` reference from the release's `digests.txt`. GitHub release immutability does not lock registry tags.
+The image `ghcr.io/oschangkai/peekabell:latest` supports all three Linux targets. For a reproducible deployment, use the full `ghcr.io/…@sha256:…` reference from the release's `digests.txt`. GitHub release immutability does not lock registry tags.
 
 ### Maintainer setup
 

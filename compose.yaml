@@ -1,16 +1,21 @@
 services:
   peekabell:
-    build: .
+    image: ghcr.io/oschangkai/peekabell:latest
     user: "${HOST_UID:-65532}:${HOST_GID:-65532}"
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     volumes:
       - ./data:/data
-      - ./secrets:/run/secrets:ro
+    secrets:
+      - telegram_bot_token
+      - telegram_allowed_user_ids
     environment:
-      - TELEGRAM_BOT_TOKEN
-      - TELEGRAM_ALLOWED_USER_ID
-      - TELEGRAM_BOT_TOKEN_FILE
-      - TELEGRAM_ALLOWED_USER_ID_FILE
-    restart: "no"
+      TELEGRAM_BOT_TOKEN_FILE: /run/secrets/telegram_bot_token
+      TELEGRAM_ALLOWED_USER_ID_FILE: /run/secrets/telegram_allowed_user_ids
+
+secrets:
+  telegram_bot_token:
+    file: ./secrets/telegram_bot_token
+  telegram_allowed_user_ids:
+    file: ./secrets/telegram_allowed_user_ids
