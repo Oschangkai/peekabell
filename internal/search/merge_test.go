@@ -72,3 +72,19 @@ filters:
 		t.Fatal(Plan(c))
 	}
 }
+
+func TestMergeSearchIsolation(t *testing.T) {
+	c, err := Parse([]byte(`database: test.db
+timezone: Asia/Taipei
+search:
+  - {name: 甲, region: 新北市, merge_search: true, filters: [A]}
+  - {name: 乙, region: 新北市, merge_search: true, filters: [B]}
+filters:
+  A: {price: {max: 32000}}
+  B: {price: {min: 20000}}
+`))
+	must(t, err)
+	if len(c.Plans) != 2 {
+		t.Fatal(Plan(c))
+	}
+}

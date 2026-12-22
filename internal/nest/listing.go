@@ -176,7 +176,7 @@ func ParseDetail(l *search.Listing, r io.Reader) error {
 	if e != nil {
 		return e
 	}
-	if doc.Find(".info-board, .Detail-section, .facility, .desc-item").Length() == 0 {
+	if doc.Find(".info-board, .detail-section, .facility, .desc-item").Length() == 0 {
 		return errors.New("詳情格式不符")
 	}
 	text := func(s *goquery.Selection) string { return strings.TrimSpace(s.First().Text()) }
@@ -211,7 +211,7 @@ func ParseDetail(l *search.Listing, r io.Reader) error {
 			l.Building = t
 		}
 	})
-	doc.Find(".Detail-section .item, .service .desc-item").Each(func(_ int, s *goquery.Selection) {
+	doc.Find(".detail-section .item, .service .desc-item").Each(func(_ int, s *goquery.Selection) {
 		k := strings.TrimRight(text(s.Find(".label, .desc-label")), "：: ")
 		if k != "" {
 			l.Info[k] = text(s.Find(".value, .desc-value"))
