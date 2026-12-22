@@ -239,7 +239,7 @@ func (a *app) handle(ctx context.Context, u update) {
 	var favoritePage string
 	if cb.ID != "" && strings.HasPrefix(cmd, "fav:") {
 		favoritePage, cmd, _ = strings.Cut(strings.TrimPrefix(cmd, "fav:"), ":")
-		if !digits.MatchString(favoritePage) {
+		if !search.IsDigits(favoritePage) {
 			return
 		}
 	}
@@ -532,20 +532,20 @@ func (a *app) handleUpdate(ctx context.Context, u update, busy bool, pending *sc
 	}
 	c := a.cfg.Load()
 	if c.Telegram.Chat != 0 {
-		limit, err := a.source.cooldown(time.Now())
+		limit, err := a.source.Cooldown(time.Now())
 		if err != nil {
 			dbLog.warn("throttle_failed", "讀取冷卻時間失敗", "error", err)
 			a.bot.message(ctx, reply, 0, "", "無法讀取冷卻時間，請稍後再試。", nil)
 			return scrapeOptions{}, false
 		}
-		if limit.canConfirm {
-			until := time.UnixMilli(limit.until).In(c.Zone).Format(time.DateTime)
+		if limit.CanConfirm {
+			until := time.UnixMilli(limit.Until).In(c.Zone).Format(time.DateTime)
 			keys := keyboard{{button("✅ 立即執行", "scrape_now"), button("❌ 取消", "scrape_cancel")}}
 			id, err := a.bot.message(ctx, reply, 0, "", "冷卻至 "+until+"，是否立即爬取？", keys)
 			if err != nil {
 				telegramLog.warn("confirm_failed", "無法送出爬取確認", "error", err)
 			} else {
-				*pending = scrapePrompt{reply, id, limit.until}
+				*pending = scrapePrompt{reply, id, limit.Until}
 			}
 			return scrapeOptions{}, false
 		}

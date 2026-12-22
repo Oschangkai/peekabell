@@ -29,8 +29,9 @@ func (a *app) runScrape(ctx context.Context, opts scrapeOptions) error {
 	}
 	defer func() { a.mu.Lock(); a.progress = ""; a.mu.Unlock() }()
 	report(fmt.Sprintf("開始爬取，共 %d 組查詢", len(c.Plans)))
-	source := a.source
-	source.confirmed = manual && opts.confirmed
+	source := scanRun{Client: a.source}
+	source.Warn = scrapeLog.warn
+	source.Confirmed = manual && opts.confirmed
 	source.onCounts = func(delta counts) {
 		a.mu.Lock()
 		defer a.mu.Unlock()

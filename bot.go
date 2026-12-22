@@ -160,3 +160,14 @@ func (b bot) postCard(ctx context.Context, chat int64, photos []string, text str
 	mid, err := b.message(ctx, chat, 0, "", text, k)
 	return mid, photos, err
 }
+func wait(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}

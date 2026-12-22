@@ -13,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 )
 
@@ -78,7 +79,7 @@ func TestScrapeTiming(t *testing.T) {
 					must(t, err)
 				}
 				var calls atomic.Int32
-				a.source = nest{db: a.db, base: "https://invalid.test", bff: "https://invalid.test/list", client: fake(func(r *http.Request) (int, string) {
+				a.source = nest.Client{DB: a.db, Base: "https://invalid.test", BFF: "https://invalid.test/list", HTTP: fake(func(r *http.Request) (int, string) {
 					calls.Add(1)
 					return 200, `{"data":{"total":"0","items":[]}}`
 				})}
@@ -215,7 +216,7 @@ func TestStatsRename(t *testing.T) {
 func TestScrapeOverride(t *testing.T) {
 	a := setup(t)
 	var calls int
-	a.source = nest{db: a.db, bff: "https://invalid.test/list", client: fake(func(*http.Request) (int, string) {
+	a.source = nest.Client{DB: a.db, BFF: "https://invalid.test/list", HTTP: fake(func(*http.Request) (int, string) {
 		calls++
 		return 200, `{"data":{"total":0,"items":[]}}`
 	})}
@@ -230,10 +231,10 @@ func TestScrapeOverride(t *testing.T) {
 	}
 	opts := scrapeOptions{manual: true, confirmed: true}
 	must(t, a.runScrape(t.Context(), opts))
-	must(t, a.source.pause(time.Hour))
-	limit, err := a.source.cooldown(time.Now())
+	must(t, a.source.Pause(time.Hour))
+	limit, err := a.source.Cooldown(time.Now())
 	must(t, err)
-	if limit.canConfirm || a.runScrape(t.Context(), opts) == nil || calls != 1 {
+	if limit.CanConfirm || a.runScrape(t.Context(), opts) == nil || calls != 1 {
 		t.Fatal("backoff bypassed", calls)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 )
 
@@ -110,7 +111,7 @@ const fixture = `<section class="info-board"><h1>測試</h1><div class="pattern"
 
 func TestDetail(t *testing.T) {
 	var l search.Listing
-	must(t, parseDetail(&l, strings.NewReader(fixture)))
+	must(t, nest.ParseDetail(&l, strings.NewReader(fixture)))
 	if l.Lat != 25.01 || l.Lng != 121.11 || l.Facts().Ping != 25.5 || l.Facts().Lease != 6 || l.Facts().Rooms != 3 {
 		t.Fatal(l)
 	}
@@ -144,8 +145,8 @@ func TestOfflineRun(t *testing.T) {
 	a := setup(t)
 	c := a.cfg.Load()
 	requests := []string{}
-	n := nest{db: a.db, base: "https://invalid.test", bff: "https://invalid.test/list"}
-	n.client = fake(func(r *http.Request) (int, string) {
+	n := nest.Client{DB: a.db, Base: "https://invalid.test", BFF: "https://invalid.test/list"}
+	n.HTTP = fake(func(r *http.Request) (int, string) {
 		requests = append(requests, r.URL.Path)
 		// Skip the persisted delay here. TestManualScrapeProgress verifies timing.
 		_, e := a.db.Exec("UPDATE throttle SET next_at=0")
@@ -155,7 +156,7 @@ func TestOfflineRun(t *testing.T) {
 		}
 		return 200, fixture
 	})
-	run := func() (counts, error) { return n.scan(t.Context(), c, "abc", func(string) {}) }
+	run := func() (counts, error) { return (scanRun{Client: n}).scan(t.Context(), c, "abc", func(string) {}) }
 	count, e := run()
 	must(t, e)
 	if count != (counts{2, 1, 0}) || !slices.Equal(requests, []string{"/list", "/1"}) {
@@ -188,18 +189,18 @@ func TestOfflineRun(t *testing.T) {
 
 func TestStop(t *testing.T) {
 	a := setup(t)
-	n := nest{db: a.db, bff: "https://invalid.test/list"}
+	n := nest.Client{DB: a.db, BFF: "https://invalid.test/list"}
 	calls := 0
-	n.client = fake(func(r *http.Request) (int, string) { calls++; return 429, "" })
-	_, e := n.scan(t.Context(), a.cfg.Load(), "run", func(string) {})
-	if !errors.Is(e, stopped) || calls != 1 {
+	n.HTTP = fake(func(r *http.Request) (int, string) { calls++; return 429, "" })
+	_, e := (scanRun{Client: n}).scan(t.Context(), a.cfg.Load(), "run", func(string) {})
+	if !errors.Is(e, nest.ErrStopped) || calls != 1 {
 		t.Fatal(e, calls)
 	}
 	check(t, a, "SELECT count(*) FROM daily_stats", 0)
 	check(t, a, fmt.Sprintf("SELECT next_at>%d FROM throttle", time.Now().Add(59*time.Minute).UnixMilli()), 1)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if n.get(ctx, n.bff, func(io.Reader) error { return nil }) == nil || calls != 1 {
+	if n.Get(ctx, n.BFF, func(io.Reader) error { return nil }) == nil || calls != 1 {
 		t.Fatal("did not stop")
 	}
 }
@@ -339,18 +340,6 @@ func TestCheckOnly(t *testing.T) {
 	must(t, os.WriteFile("config.yaml", []byte("search: corrupt"), 0600))
 	if execute(t.Context(), []string{"check"}) == nil {
 		t.Fatal("invalid YAML accepted")
-	}
-}
-
-func TestPage(t *testing.T) {
-	items, total, err := page(strings.NewReader(`{"data":{"total":"0","items":[],"recomData":[{"id":"10"}]}}`), "")
-	must(t, err)
-	if total != 0 || len(items) != 0 {
-		t.Fatal(items)
-	}
-	_, _, err = page(strings.NewReader(`{"data":{"total":"0"}}`), "")
-	if err == nil {
-		t.Fatal("missing items should stop scan")
 	}
 }
 

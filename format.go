@@ -209,7 +209,7 @@ func listingText(l search.Listing, format string, groups search.Matches) string 
 		}
 		line("👤 ", poster)
 		views := l.Views
-		if digits.MatchString(views) {
+		if search.IsDigits(views) {
 			views = "昨日" + views + "人瀏覽"
 		}
 		line("🕒 ", joinPresent(" ・ ", l.Updated, views))

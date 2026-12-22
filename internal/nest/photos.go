@@ -1,4 +1,4 @@
-package main
+package nest
 
 import (
 	"encoding/json"
@@ -16,7 +16,7 @@ func photoKey(raw string) (string, int) {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
 		return "", 0
 	}
-	if strings.HasSuffix(u.Hostname(), "."+nestDomain) {
+	if strings.HasSuffix(u.Hostname(), "."+Domain) {
 		base, size, _ := strings.Cut(u.Path, "!")
 		switch size {
 		case "400x300.jpg":

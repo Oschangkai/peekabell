@@ -13,6 +13,7 @@ import (
 
 	"github.com/gofrs/flock"
 
+	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 )
 
@@ -142,12 +143,12 @@ func execute(ctx context.Context, args []string) error {
 		return err
 	}
 	dbLog.info("ready", "資料庫已就緒")
-	base := strings.TrimRight(search.First(os.Getenv("NEST_BASE_URL"), "https://rent."+nestDomain), "/")
-	bff := search.First(os.Getenv("NEST_BFF_URL"), "https://bff-house."+nestDomain+"/v3/web/rent/list")
-	if !endpoint(base) || !endpoint(bff) {
+	base := strings.TrimRight(search.First(os.Getenv("NEST_BASE_URL"), "https://rent."+nest.Domain), "/")
+	bff := search.First(os.Getenv("NEST_BFF_URL"), "https://bff-house."+nest.Domain+"/v3/web/rent/list")
+	if !nest.ValidEndpoint(base) || !nest.ValidEndpoint(bff) {
 		return errors.New("Nest 網址無效")
 	}
-	a.source = nest{db: a.db, client: &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, base: base, bff: bff}
+	a.source = nest.Client{DB: a.db, HTTP: &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, Base: base, BFF: bff}
 	if mode == "scrape" {
 		if err = a.runScrape(ctx, scrapeOptions{manual: true, report: a.defaultReport(ctx)}); err != nil {
 			return err

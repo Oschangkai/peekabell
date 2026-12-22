@@ -12,15 +12,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 )
-
-const nestDomain = "591.com.tw"
 
 type app struct {
 	db     *sql.DB
 	bot    bot
-	source nest
+	source nest.Client
 
 	cfg         atomic.Pointer[search.Config]
 	admins      map[int64]bool

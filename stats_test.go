@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 )
 
@@ -25,13 +26,13 @@ func TestInterruptedStats(t *testing.T) {
 		must(t, initialize(db))
 		a := &app{db: db, start: time.Now()}
 		a.cfg.Store(cfg)
-		a.source = nest{db: db, bff: "https://invalid.test/list", base: "https://invalid.test"}
+		a.source = nest.Client{DB: db, BFF: "https://invalid.test/list", Base: "https://invalid.test"}
 		return a
 	}
 	a := open()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	a.source.client = fake(func(r *http.Request) (int, string) {
+	a.source.HTTP = fake(func(r *http.Request) (int, string) {
 		_, err := a.db.Exec("UPDATE throttle SET next_at=0")
 		must(t, err)
 		if r.URL.Query().Get("firstRow") == "0" {
@@ -63,7 +64,7 @@ func TestInterruptedStats(t *testing.T) {
 	}
 	_, err := a.db.Exec("UPDATE throttle SET round_at=0,next_at=0")
 	must(t, err)
-	a.source.client = fake(func(r *http.Request) (int, string) {
+	a.source.HTTP = fake(func(r *http.Request) (int, string) {
 		_, err := a.db.Exec("UPDATE throttle SET next_at=0")
 		must(t, err)
 		if r.URL.Path == "/list" {
@@ -87,7 +88,7 @@ func TestInterruptedStats(t *testing.T) {
 
 func TestFailedPageStats(t *testing.T) {
 	a := setup(t)
-	a.source = nest{db: a.db, bff: "https://invalid.test/list", client: fake(func(r *http.Request) (int, string) {
+	a.source = nest.Client{DB: a.db, BFF: "https://invalid.test/list", HTTP: fake(func(r *http.Request) (int, string) {
 		_, err := a.db.Exec("UPDATE throttle SET next_at=0")
 		must(t, err)
 		if r.URL.Query().Get("firstRow") == "0" {
@@ -95,7 +96,7 @@ func TestFailedPageStats(t *testing.T) {
 		}
 		return 429, ""
 	})}
-	if !errors.Is(a.runScrape(t.Context(), scrapeOptions{manual: true}), stopped) {
+	if !errors.Is(a.runScrape(t.Context(), scrapeOptions{manual: true}), nest.ErrStopped) {
 		t.Fatal("expected rate limit")
 	}
 	check(t, a, "SELECT sum(filtered) FROM daily_stats", 1)
@@ -110,10 +111,10 @@ func TestEmptyFirstScan(t *testing.T) {
 	a := setup(t)
 	cfg := a.cfg.Load()
 	cfg.NotifyOnFirstScan = false
-	n := nest{db: a.db, bff: "https://invalid.test/list", client: fake(func(*http.Request) (int, string) {
+	n := nest.Client{DB: a.db, BFF: "https://invalid.test/list", HTTP: fake(func(*http.Request) (int, string) {
 		return 200, `{"data":{"total":0,"items":[]}}`
 	})}
-	_, err := n.scan(t.Context(), cfg, "empty", func(string) {})
+	_, err := (scanRun{Client: n}).scan(t.Context(), cfg, "empty", func(string) {})
 	must(t, err)
 	check(t, a, "SELECT initial_complete FROM scan_state", 1)
 	check(t, a, "SELECT sum(scraped) FROM daily_stats", 0)

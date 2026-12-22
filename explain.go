@@ -12,7 +12,7 @@ import (
 	"github.com/Oschangkai/peekabell/internal/search"
 )
 
-func validListingID(id string) bool { return len(id) <= 32 && digits.MatchString(id) }
+func validListingID(id string) bool { return len(id) <= 32 && search.IsDigits(id) }
 
 func explainLocal(c *search.Config, id string) error {
 	path, err := filepath.Abs(c.Database)

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/nest"
 )
 
 func TestGroupCommands(t *testing.T) {
@@ -94,7 +96,7 @@ func TestManualScrapeProgress(t *testing.T) {
 		var requests int
 		var previous time.Time
 		gaps := map[time.Duration]bool{}
-		a.source = nest{db: a.db, base: "https://invalid.test", bff: "https://invalid.test/list", client: fake(func(r *http.Request) (int, string) {
+		a.source = nest.Client{DB: a.db, Base: "https://invalid.test", BFF: "https://invalid.test/list", HTTP: fake(func(r *http.Request) (int, string) {
 			if !previous.IsZero() {
 				gap := time.Since(previous)
 				if gap < 2*time.Second || gap > 13*time.Second || gap%time.Second != 0 {

@@ -6,6 +6,10 @@ import (
 	"strings"
 )
 
+var digits = regexp.MustCompile("^[0-9]+$")
+
+func IsDigits(s string) bool { return digits.MatchString(s) }
+
 type Summary struct {
 	Region, Section, Address, Community string
 	Kind, Layout, Area, Floor, Building string

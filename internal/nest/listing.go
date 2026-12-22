@@ -1,4 +1,4 @@
-package main
+package nest
 
 import (
 	"encoding/json"
@@ -19,9 +19,7 @@ func amount(s string) int {
 	return max(0, v)
 }
 
-var digits = regexp.MustCompile("^[0-9]+$")
-
-func page(r io.Reader, base string) ([]search.Listing, int, error) {
+func Page(r io.Reader, base string) ([]search.Listing, int, error) {
 	var p struct {
 		Data struct {
 			Total json.Number
@@ -53,7 +51,7 @@ func page(r io.Reader, base string) ([]search.Listing, int, error) {
 			return ""
 		}
 		id := get("id")
-		if !digits.MatchString(id) || len(id) > 32 {
+		if !search.IsDigits(id) || len(id) > 32 {
 			continue
 		}
 		l := search.Listing{ID: id, Title: get("title", "name"), URL: base + "/" + id, Rent: amount(get("price", "rent"))}
@@ -66,10 +64,10 @@ func page(r io.Reader, base string) ([]search.Listing, int, error) {
 		l.Area = get("area_name", "area")
 		l.Floor = get("floor_name")
 		l.Building = get("shape_name")
-		if digits.MatchString(l.Layout) && l.Layout != "0" {
+		if search.IsDigits(l.Layout) && l.Layout != "0" {
 			l.Layout += "房"
 		}
-		if digits.MatchString(l.Area) {
+		if search.IsDigits(l.Area) {
 			l.Area += "坪"
 		}
 		l.Poster = get("role_name", "nick_name", "role")
@@ -173,7 +171,7 @@ func arguments(s string) []string {
 	return nil
 }
 
-func parseDetail(l *search.Listing, r io.Reader) error {
+func ParseDetail(l *search.Listing, r io.Reader) error {
 	doc, e := goquery.NewDocumentFromReader(r)
 	if e != nil {
 		return e
@@ -243,4 +241,28 @@ func parseDetail(l *search.Listing, r io.Reader) error {
 		l.HasAlbum = true
 	}
 	return nil
+}
+func MergeListing(l *search.Listing, old search.Listing) {
+	l.Title = search.First(l.Title, old.Title)
+	l.Region = search.First(l.Region, old.Region)
+	l.Section = search.First(l.Section, old.Section)
+	l.Layout = search.First(l.Layout, old.Layout)
+	l.Kind = search.First(l.Kind, old.Kind)
+	l.Area = search.First(l.Area, old.Area)
+	l.Floor = search.First(l.Floor, old.Floor)
+	l.Community = search.First(l.Community, old.Community)
+	l.Updated = search.First(l.Updated, old.Updated)
+	l.Views = search.First(l.Views, old.Views)
+	l.Transit = search.First(l.Transit, old.Transit)
+	l.Poster = search.First(l.Poster, old.Poster)
+	l.Address = search.First(l.Address, old.Address)
+	l.Building = search.First(l.Building, old.Building)
+	if len(l.Tags) == 0 || (l.DetailAt == 0 && old.CompleteTags) {
+		l.Tags = old.Tags
+	}
+	if l.DetailAt == 0 {
+		l.Detail = old.Detail
+		l.DetailAt = old.DetailAt
+	}
+	mergePhotos(l, old)
 }

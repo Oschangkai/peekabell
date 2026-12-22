@@ -9,15 +9,16 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 )
 
 func TestDetailAlbum(t *testing.T) {
-	const thumb = "https://img1." + nestDomain + "/a.jpg!400x300.jpg"
-	const large = "https://img1." + nestDomain + "/a.jpg!1000x.water2.jpg"
+	const thumb = "https://img1." + nest.Domain + "/a.jpg!400x300.jpg"
+	const large = "https://img1." + nest.Domain + "/a.jpg!1000x.water2.jpg"
 	const other = "https://invalid.test/b.jpg"
 	l := search.Listing{Photos: []string{thumb}}
-	must(t, parseDetail(&l, strings.NewReader(fixture+`
+	must(t, nest.ParseDetail(&l, strings.NewReader(fixture+`
  <script type="application/ld+json">{"image":["https://invalid.test/logo"]}</script>
  <script type="application/ld+json">[{"@graph":[{"image":["`+thumb+`",{"url":"`+other+`"},"`+other+`"]}]}]</script>
  <section class="album"><img data-src="`+large+`"></section>`)))
@@ -26,23 +27,23 @@ func TestDetailAlbum(t *testing.T) {
 	}
 	l.DetailAt = 1
 	fresh := search.Listing{Photos: []string{thumb}}
-	mergeListing(&fresh, l)
+	nest.MergeListing(&fresh, l)
 	if !slices.Equal(fresh.Photos, l.Photos) {
 		t.Fatal("lost cached album", fresh.Photos)
 	}
 	for _, body := range []string{"", `<section class="album"><img src="` + thumb + `"></section>`} {
 		partial := search.Listing{Photos: []string{thumb}}
-		must(t, parseDetail(&partial, strings.NewReader(fixture+body)))
+		must(t, nest.ParseDetail(&partial, strings.NewReader(fixture+body)))
 		partial.DetailAt = 2
-		mergeListing(&partial, l)
+		nest.MergeListing(&partial, l)
 		if !slices.Equal(partial.Photos, l.Photos) {
 			t.Fatal("partial detail lost cached album", partial.Photos)
 		}
 	}
 	next := search.Listing{Photos: []string{thumb}}
-	must(t, parseDetail(&next, strings.NewReader(fixture+`<script type="application/ld+json">{"image":{"contentUrl":"`+other+`"}}</script>`)))
+	must(t, nest.ParseDetail(&next, strings.NewReader(fixture+`<script type="application/ld+json">{"image":{"contentUrl":"`+other+`"}}</script>`)))
 	next.DetailAt = 2
-	mergeListing(&next, l)
+	nest.MergeListing(&next, l)
 	if !slices.Equal(next.Photos, []string{other}) {
 		t.Fatal("stale photos", next.Photos)
 	}
