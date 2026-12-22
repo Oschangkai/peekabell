@@ -1,5 +1,5 @@
 name: Test with pinned catalog
-description: Fetch only the catalog at the spec gitlink and run offline checks
+description: Fetch the pinned catalog and Git ignore rules and run offline checks
 inputs:
   deploy-key:
     description: Read-only SSH key for peekabell-spec
@@ -16,7 +16,10 @@ runs:
         ref: ${{ steps.spec.outputs.sha }}
         ssh-key: ${{ inputs.deploy-key }}
         path: spec
-        sparse-checkout: data
+        # Git status reads the root ignore rules after checkout removes the SSH key.
+        sparse-checkout: |
+          /data/
+          /.gitignore
         sparse-checkout-cone-mode: false
         persist-credentials: false
     - shell: bash

@@ -46,20 +46,19 @@ jobs:
       - uses: ./.github/actions/test
         with:
           deploy-key: ${{ secrets.SPEC_DEPLOY_KEY }}
-      - name: Verify catalog and isolate its checkout during packaging
+      - name: Verify pinned catalog offline
         run: |
           test "$(git -C spec rev-parse HEAD)" = "$(git rev-parse HEAD:spec)"
-          changes=$(git -C spec status --porcelain -- data)
-          if [[ -n "$changes" ]]; then
-            echo "::error::Catalog changed during generation or tests"
+          test -s catalog_gen.go
+          # Older tags only fetched data/. Avoid lazy downloads of .gitignore
+          # while still checking tracked files and any extra catalog files.
+          git config --local submodule.spec.ignore untracked
+          git -C spec diff --quiet HEAD -- data
+          extra=$(git -C spec ls-files --others -- data)
+          if [[ -n "$extra" ]]; then
+            echo "::error::Unexpected files in spec/data"
             exit 1
           fi
-          # GoReleaser only needs catalog_gen.go. Keep the nested repository
-          # outside the working tree until Docker needs the source data.
-          test -s catalog_gen.go
-          git status --porcelain || echo "::warning::Git status failed with the nested checkout present"
-          mv spec "$RUNNER_TEMP/release-spec"
-          mkdir spec
           git status --porcelain
       - uses: goreleaser/goreleaser-action@v6
         with:
@@ -67,13 +66,6 @@ jobs:
           args: release --clean --skip=publish
         env:
           GORELEASER_CURRENT_TAG: ${{ env.TAG }}
-      - name: Restore catalog checkout for Docker and checkout cleanup
-        if: always()
-        run: |
-          if [[ -d "$RUNNER_TEMP/release-spec" ]]; then
-            rmdir spec
-            mv "$RUNNER_TEMP/release-spec" spec
-          fi
       - name: Check all seven archives
         working-directory: dist
         run: |
