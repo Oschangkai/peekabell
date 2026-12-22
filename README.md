@@ -161,11 +161,13 @@ grep -E ' run=42( |$)' peekabell.log
 
 ## Development
 
-Source builds require access to the private catalog. Run `git submodule update --init` after cloning. Run `make build` to regenerate the search catalog and compile Peekabell. Without Make, run `go generate . && go build -trimpath -o peekabell .`. Git ignores `catalog_gen.go`. Docker and CI regenerate it from the private search catalog. The binary looks up search codes directly in compiled Go code. It still reads your own `config.yaml` at startup.
+Source builds require access to the private catalog. Run `git submodule update --init` after cloning. Run `make build` to regenerate the search catalog and compile Peekabell. Without Make, run `go generate . && go build -trimpath -o peekabell .`. Git ignores `internal/search/catalog_gen.go`. Docker and CI regenerate it from the private search catalog. The binary looks up search codes directly in compiled Go code. It still reads your own `config.yaml` at startup.
 
 ```sh
 make test
 ```
+
+The root package coordinates commands, schedules, scraping, and delivery. The four internal packages handle query planning and matching (`search`), HTTP requests and listing parsing (`nest`), SQLite persistence (`store`), and Telegram API calls and formatting (`telegram`). Keep package tests beside their code and integration tests at the root.
 
 Tests use an in-memory SQLite database, simulated time, and local HTTP responses. Keep automated tests offline. See the [SQL schema](internal/store/schema.sql) and [configuration reference](config.md).
 
