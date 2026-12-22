@@ -167,7 +167,7 @@ Source builds require access to the private catalog. Run `git submodule update -
 make test
 ```
 
-Tests use an in-memory SQLite database, simulated time, and local HTTP responses. Keep automated tests offline. See the [SQL schema](schema.sql) and [configuration reference](config.md).
+Tests use an in-memory SQLite database, simulated time, and local HTTP responses. Keep automated tests offline. See the [SQL schema](internal/store/schema.sql) and [configuration reference](config.md).
 
 ## Releases
 

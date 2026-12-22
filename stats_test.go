@@ -12,6 +12,7 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func TestInterruptedStats(t *testing.T) {
@@ -23,7 +24,7 @@ func TestInterruptedStats(t *testing.T) {
 		db, err := sql.Open("sqlite", path)
 		must(t, err)
 		t.Cleanup(func() { db.Close() })
-		must(t, initialize(db))
+		must(t, store.Initialize(db))
 		a := &app{db: db, start: time.Now()}
 		a.cfg.Store(cfg)
 		a.source = nest.Client{DB: db, BFF: "https://invalid.test/list", Base: "https://invalid.test"}
@@ -100,7 +101,7 @@ func TestFailedPageStats(t *testing.T) {
 		t.Fatal("expected rate limit")
 	}
 	check(t, a, "SELECT sum(filtered) FROM daily_stats", 1)
-	must(t, initialize(a.db))
+	must(t, store.Initialize(a.db))
 	check(t, a, "SELECT initial_complete FROM scan_state", 0)
 	check(t, a, "SELECT sum(scraped) FROM daily_stats", 1)
 	check(t, a, "SELECT sum(filtered) FROM daily_stats", 1)
@@ -118,7 +119,7 @@ func TestEmptyFirstScan(t *testing.T) {
 	must(t, err)
 	check(t, a, "SELECT initial_complete FROM scan_state", 1)
 	check(t, a, "SELECT sum(scraped) FROM daily_stats", 0)
-	must(t, finish(a.db, cfg, "next", map[string]search.Matches{"7": {}}))
+	must(t, store.Finish(a.db, cfg, "next", map[string]search.Matches{"7": {}}))
 	check(t, a, "SELECT listing_id FROM notifications", 7)
 }
 
@@ -127,7 +128,7 @@ func TestStatsRollback(t *testing.T) {
 	_, err := a.db.Exec(`CREATE TRIGGER fail_save BEFORE INSERT ON listings
  BEGIN SELECT RAISE(ABORT, 'save failed'); END`)
 	must(t, err)
-	if err := save(a.db, search.Listing{ID: "7", Seen: 1}, "2026-12-21"); err == nil {
+	if err := store.Save(a.db, search.Listing{ID: "7", Seen: 1}, "2026-12-21"); err == nil {
 		t.Fatal("expected save failure")
 	}
 	check(t, a, "SELECT count(*) FROM daily_stats", 0)
@@ -137,22 +138,22 @@ func TestStatsRollback(t *testing.T) {
 func TestListingQueries(t *testing.T) {
 	a := setup(t)
 	for i, rent := range []int{25000, 23000} {
-		must(t, save(a.db, search.Listing{ID: "7", Title: "test", Seen: int64(i + 1), Rent: rent}, ""))
+		must(t, store.Save(a.db, search.Listing{ID: "7", Title: "test", Seen: int64(i + 1), Rent: rent}, ""))
 	}
-	must(t, a.setFavorite("7", true))
-	must(t, a.setFavorite("7", true))
-	entries, err := a.getFavorites(0, 10)
+	must(t, store.SetFavorite(a.db, "7", true))
+	must(t, store.SetFavorite(a.db, "7", true))
+	entries, err := store.GetFavorites(a.db, 0, 10)
 	must(t, err)
-	if len(entries) != 1 || entries[0].id != "7" || entries[0].title != "test" {
+	if len(entries) != 1 || entries[0].ID != "7" || entries[0].Title != "test" {
 		t.Fatal(entries)
 	}
-	history, err := a.getRentHistory("7", 0, 1)
+	history, err := store.GetRentHistory(a.db, "7", 0, 1)
 	must(t, err)
-	if len(history) != 1 || history[0].rent != 23000 || history[0].diff == nil || *history[0].diff != -2000 {
+	if len(history) != 1 || history[0].Rent != 23000 || history[0].Diff == nil || *history[0].Diff != -2000 {
 		t.Fatal(history)
 	}
-	must(t, a.setFavorite("7", false))
-	entries, err = a.getFavorites(0, 10)
+	must(t, store.SetFavorite(a.db, "7", false))
+	entries, err = store.GetFavorites(a.db, 0, 10)
 	must(t, err)
 	if len(entries) != 0 {
 		t.Fatal(entries)

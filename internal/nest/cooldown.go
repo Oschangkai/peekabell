@@ -5,17 +5,11 @@ import (
 	"time"
 
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func (n Client) Pause(d time.Duration) error {
-	_, err := n.DB.Exec("UPDATE throttle SET next_at=max(next_at,?)", time.Now().Add(d).UnixMilli())
-	return err
-}
-
-func (n Client) throttle() (int64, int64, error) {
-	var request, round int64
-	err := n.DB.QueryRow("SELECT next_at,round_at FROM throttle").Scan(&request, &round)
-	return request, round, err
+	return store.PauseRequests(n.DB, time.Now().Add(d))
 }
 
 type Cooldown struct {
@@ -24,7 +18,7 @@ type Cooldown struct {
 }
 
 func (n Client) Cooldown(now time.Time) (Cooldown, error) {
-	request, round, err := n.throttle()
+	request, round, err := store.Throttle(n.DB)
 	if err != nil {
 		return Cooldown{}, err
 	}
@@ -44,6 +38,5 @@ func (n Client) BeginRound(zone *time.Location) error {
 	if limit.Until != 0 && !(n.Confirmed && limit.CanConfirm) {
 		return fmt.Errorf("冷卻中，下次可爬取時間 %s", time.UnixMilli(limit.Until).In(zone).Format(time.DateTime))
 	}
-	_, err = n.DB.Exec("UPDATE throttle SET round_at=?", time.Now().Add(search.RoundGap).UnixMilli())
-	return err
+	return store.SetNextRound(n.DB, time.Now().Add(search.RoundGap))
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func secret(key string) (string, error) {
@@ -138,7 +139,7 @@ func execute(ctx context.Context, args []string) error {
 		return err
 	}
 	defer a.db.Close()
-	if err = initialize(a.db); err != nil {
+	if err = store.Initialize(a.db); err != nil {
 		dbLog.failure("init_failed", "資料庫初始化失敗", "error", err)
 		return err
 	}

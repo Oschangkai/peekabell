@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func TestTelegramCode(t *testing.T) {
@@ -102,7 +103,7 @@ func TestListingFormat(t *testing.T) {
 func TestPriceHistoryFormat(t *testing.T) {
 	a := setup(t)
 	for i, rent := range []int{25000, 23000, 24000} {
-		must(t, save(a.db, search.Listing{ID: "5", Seen: time.Date(2026, 12, 15+3*i, 1, 0, 0, 0, time.UTC).UnixMilli(), Rent: rent}, ""))
+		must(t, store.Save(a.db, search.Listing{ID: "5", Seen: time.Date(2026, 12, 15+3*i, 1, 0, 0, 0, time.UTC).UnixMilli(), Rent: rent}, ""))
 	}
 	text, _ := a.history("5", a.cfg.Load().Zone, 0)
 	if text != "租金紀錄（元／月）\n12/21 09:00  24,000（+1,000）\n12/18 09:00  23,000（−2,000）\n12/15 09:00  25,000（首次記錄）" {
@@ -161,7 +162,7 @@ func TestFavoriteNavigation(t *testing.T) {
 		if i <= 2 {
 			l.Photos = []string{"https://invalid.test/a", "https://invalid.test/b"}[:i]
 		}
-		must(t, save(a.db, l, ""))
+		must(t, store.Save(a.db, l, ""))
 		_, e := a.db.Exec("INSERT INTO favorites VALUES(?,?)", id, i)
 		must(t, e)
 	}
@@ -306,9 +307,9 @@ filters:
 	if !ok {
 		t.Fatal("expected match")
 	}
-	must(t, save(a.db, l, ""))
-	must(t, finish(a.db, c, "first", map[string]search.Matches{l.ID: groups}))
-	must(t, finish(a.db, c, "later", map[string]search.Matches{l.ID: {"改名": {}}}))
+	must(t, store.Save(a.db, l, ""))
+	must(t, store.Finish(a.db, c, "first", map[string]search.Matches{l.ID: groups}))
+	must(t, store.Finish(a.db, c, "later", map[string]search.Matches{l.ID: {"改名": {}}}))
 	check(t, a, "SELECT count(*) FROM notifications", 1)
 	for _, mode := range search.Formats {
 		text, _ := a.card(l, mode)

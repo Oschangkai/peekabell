@@ -11,13 +11,14 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 const progressInterval = 10 * time.Second
 
 type scanRun struct {
 	nest.Client
-	onCounts func(counts)
+	onCounts func(store.Counts)
 }
 
 type candidate struct {
@@ -61,8 +62,8 @@ func (n scanRun) list(ctx context.Context, c *search.Config, report func(string)
 				a := all[l.ID]
 				a.branches = append(a.branches, branches...)
 			}
-			delta := counts{Scraped: len(all) - before}
-			if err := addStats(n.DB, observed.In(c.Zone).Format(time.DateOnly), delta); err != nil {
+			delta := store.Counts{Scraped: len(all) - before}
+			if err := store.AddStats(n.DB, observed.In(c.Zone).Format(time.DateOnly), delta); err != nil {
 				return nil, err
 			}
 			if n.onCounts != nil {
@@ -84,9 +85,9 @@ func (n scanRun) list(ctx context.Context, c *search.Config, report func(string)
 	return all, nil
 }
 
-func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report func(string)) (counts, error) {
+func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report func(string)) (store.Counts, error) {
 	n.Run = run // Value receiver keeps the ID local to this scan and its requests.
-	var result counts
+	var result store.Counts
 	if c.Telegram.Chat == 0 {
 		return result, errors.New("請先 /bind")
 	}
@@ -94,7 +95,7 @@ func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report 
 		return result, err
 	}
 	if n.onCounts != nil {
-		n.onCounts(counts{}) // Reset the scheduled counters once the run is accepted.
+		n.onCounts(store.Counts{}) // Reset the scheduled counters once the run is accepted.
 	}
 	all, listErr := n.list(ctx, c, report)
 	result.Scraped = len(all)
@@ -111,7 +112,7 @@ func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report 
 			return result, ctx.Err()
 		}
 		l := a.item
-		old, err := load(n.DB, id)
+		old, err := store.Load(n.DB, id)
 		if err != nil && err != sql.ErrNoRows {
 			return result, err
 		}
@@ -120,7 +121,7 @@ func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report 
 			stage := "list"
 			// A delivered or baselined ID cannot trigger another notification.
 			// Keep tracking its list price, but only refresh details for favorites.
-			archived, err := archivedListing(n.DB, id)
+			archived, err := store.ArchivedListing(n.DB, id)
 			if err != nil {
 				return result, err
 			}
@@ -156,7 +157,7 @@ func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report 
 		if !ok {
 			filteredOn = time.Now().In(c.Zone).Format(time.DateOnly)
 		}
-		if err = save(n.DB, l, filteredOn); err != nil {
+		if err = store.Save(n.DB, l, filteredOn); err != nil {
 			return result, err
 		}
 		if ok {
@@ -164,7 +165,7 @@ func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report 
 		} else {
 			result.Filtered++
 			if n.onCounts != nil {
-				n.onCounts(counts{Filtered: 1})
+				n.onCounts(store.Counts{Filtered: 1})
 			}
 		}
 		processed := len(matched) + result.Filtered
@@ -183,7 +184,7 @@ func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report 
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
-	if err := finish(n.DB, c, run, matched); err != nil {
+	if err := store.Finish(n.DB, c, run, matched); err != nil {
 		return result, err
 	}
 	return result, nil

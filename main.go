@@ -14,6 +14,7 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 type app struct {
@@ -26,7 +27,7 @@ type app struct {
 	start       time.Time
 	retryAfter  time.Time
 	mu          sync.Mutex
-	total, last counts
+	total, last store.Counts
 	run         string
 	waiting     map[int64]int64 // admin ID -> chat awaiting a schedule
 	progress    string

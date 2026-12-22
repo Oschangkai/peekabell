@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 const Domain = "591.com.tw"
@@ -47,7 +48,7 @@ var ErrStopped = errors.New("Nest 已暫停請求")
 
 func (n Client) Get(ctx context.Context, target string, read func(io.Reader) error) error {
 	for attempt := 0; attempt < 3; attempt++ {
-		next, _, e := n.throttle()
+		next, _, e := store.Throttle(n.DB)
 		if e != nil {
 			return errors.Join(ErrStopped, e)
 		}

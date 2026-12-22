@@ -2,7 +2,7 @@
 !go.mod
 !go.sum
 !*.go
-!schema.sql
+!internal/store/schema.sql
 !spec/data/*.yaml
 !config.example.yaml
 

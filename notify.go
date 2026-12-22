@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func (a *app) deliver(ctx context.Context, id string) error {
@@ -12,9 +14,9 @@ func (a *app) deliver(ctx context.Context, id string) error {
 	if c.Telegram.Chat == 0 {
 		return nil
 	}
-	attempts, run, err := a.claimNotification(id)
+	attempts, run, err := store.ClaimNotification(a.db, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		parts, chat, mid, e := a.duePhotos(id)
+		parts, chat, mid, e := store.DuePhotos(a.db, id)
 		if e != nil {
 			return e
 		}
@@ -26,7 +28,7 @@ func (a *app) deliver(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	l, err := load(a.db, id)
+	l, err := store.Load(a.db, id)
 	c = a.cfg.Load()
 	var mid int64
 	var photos []string
@@ -39,16 +41,29 @@ func (a *app) deliver(ctx context.Context, id string) error {
 		if pause := a.pauseOnLimit(err); pause > 0 {
 			delay = max(delay, pause)
 		}
-		saveErr := a.retryNotification(id, time.Now().Add(delay))
+		saveErr := store.RetryNotification(a.db, id, time.Now().Add(delay))
 		notifyLog.warn("delivery_failed", "物件通知未送達", "run", run, "listing", id, "attempt", attempts, "delay", delay, "error", err)
 		return errors.Join(err, saveErr)
 	}
-	if err = a.sent(id, run, c, mid, photos); err != nil {
+	var batches [][]string
+	for rest := photos; len(rest) > 0; {
+		size := albumSize(len(rest))
+		batches = append(batches, rest[:size])
+		rest = rest[size:]
+	}
+	if err = store.MarkSent(a.db, id, c, mid, batches); err != nil {
 		return err
 	}
+	a.mu.Lock()
+
+	a.total.Delivered++
+	if run == a.run {
+		a.last.Delivered++
+	}
+	a.mu.Unlock()
 	notifyLog.info("delivered", "物件通知已送達", "run", run, "listing", id)
 	if len(photos) > 0 {
-		parts, chat, origin, e := a.duePhotos(id)
+		parts, chat, origin, e := store.DuePhotos(a.db, id)
 		if e != nil {
 			return e
 		}
@@ -76,15 +91,19 @@ func (a *app) drain(ctx context.Context) error {
 	if a.cfg.Load().Telegram.Chat == 0 {
 		return nil
 	}
-	if err := a.restorePause(); err != nil {
+	until, err := store.RestorePause(a.db)
+	if err != nil {
 		return err
+	}
+	if until.After(a.retryAfter) {
+		a.retryAfter = until
 	}
 	jobs := make(chan string, 64)
 	for {
 		if time.Now().Before(a.retryAfter) {
 			return nil
 		}
-		if err := a.loadDue(jobs); err != nil {
+		if err := store.LoadDue(a.db, jobs); err != nil {
 			return err
 		}
 		if len(jobs) == 0 {
@@ -121,43 +140,45 @@ func (a *app) pauseOnLimit(err error) time.Duration {
 		delay = time.Minute
 	}
 	a.retryAfter = time.Now().Add(delay)
-	a.savePause()
+	if e := store.SavePause(a.db, a.retryAfter); e != nil {
+		dbLog.warn("pause_failed", "無法保存 Telegram 冷卻時間", "error", e)
+	}
 	return delay
 }
 
-func (a *app) deliverPhotos(ctx context.Context, id string, parts []photoPart, chat, mid int64) error {
+func (a *app) deliverPhotos(ctx context.Context, id string, parts []store.PhotoPart, chat, mid int64) error {
 	for _, p := range parts {
 		if err := wait(ctx, time.Second); err != nil {
 			return err
 		}
 		var err error
-		if len(p.photos) == 1 {
-			l, e := load(a.db, id)
+		if len(p.Photos) == 1 {
+			l, e := store.Load(a.db, id)
 			if e != nil {
 				return e
 			}
 			text, k := a.card(l, a.cfg.Load().Telegram.Format)
-			err = a.bot.editCover(ctx, chat, mid, p.photos[0], text, k)
+			err = a.bot.editCover(ctx, chat, mid, p.Photos[0], text, k)
 		} else {
-			err = a.bot.sendPhotos(ctx, chat, mid, p.photos)
+			err = a.bot.sendPhotos(ctx, chat, mid, p.Photos)
 		}
 		if ctx.Err() != nil && err != nil {
 			return ctx.Err()
 		}
 		if err == nil {
-			if e := a.finishPart(id, p, time.Time{}); e != nil {
+			if e := store.FinishPart(a.db, id, p, time.Time{}); e != nil {
 				return e
 			}
-			notifyLog.info("photos_sent", "圖片送達", "listing", id, "offset", p.offset, "count", len(p.photos))
+			notifyLog.info("photos_sent", "圖片送達", "listing", id, "offset", p.Offset, "count", len(p.Photos))
 			continue
 		}
 		pause := a.pauseOnLimit(err)
 		if pause == 0 {
-			p.failures++
+			p.Failures++
 		}
-		delay := max(retryDelay(p.failures), pause)
-		notifyLog.warn("album_failed", "圖片等待重試", "listing", id, "offset", p.offset, "count", len(p.photos), "delay", delay, "error", err)
-		if e := a.finishPart(id, p, time.Now().Add(delay)); e != nil {
+		delay := max(retryDelay(p.Failures), pause)
+		notifyLog.warn("album_failed", "圖片等待重試", "listing", id, "offset", p.Offset, "count", len(p.Photos), "delay", delay, "error", err)
+		if e := store.FinishPart(a.db, id, p, time.Now().Add(delay)); e != nil {
 			return e
 		}
 		if pause > 0 {

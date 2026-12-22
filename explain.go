@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func validListingID(id string) bool { return len(id) <= 32 && search.IsDigits(id) }
@@ -34,22 +34,8 @@ func explainLocal(c *search.Config, id string) error {
 }
 
 func explain(db *sql.DB, zone *time.Location, id string) (string, error) {
-	var title, raw, status string
-	var seen, sent, retry int64
-	var baseline, found bool
-	err := db.QueryRow(`SELECT l.id IS NOT NULL,coalesce(l.title,''),coalesce(l.last_seen_at,0),
- coalesce(f.attributes,'{}'),coalesce(n.status,''),coalesce(n.sent_at,0),
- coalesce(n.retry_at,0),b.listing_id IS NOT NULL
- FROM (SELECT ? AS id) x
- LEFT JOIN listings l ON l.id=x.id
- LEFT JOIN listing_facts f ON f.listing_id=x.id
- LEFT JOIN notifications n ON n.listing_id=x.id
- LEFT JOIN baseline_ids b ON b.listing_id=x.id`, id).Scan(&found, &title, &seen, &raw, &status, &sent, &retry, &baseline)
+	record, err := store.Explain(db, id)
 	if err != nil {
-		return "", err
-	}
-	var f search.Facts
-	if err = json.Unmarshal([]byte(raw), &f); err != nil {
 		return "", err
 	}
 	stamp := func(ms int64) string {
@@ -59,30 +45,30 @@ func explain(db *sql.DB, zone *time.Location, id string) (string, error) {
 		return time.UnixMilli(ms).In(zone).Format("2006-01-02 15:04:05 MST")
 	}
 	var s strings.Builder
-	if title != "" {
-		fmt.Fprintln(&s, title)
+	if record.Title != "" {
+		fmt.Fprintln(&s, record.Title)
 	}
-	if found {
-		fmt.Fprintln(&s, "最近看見", stamp(seen))
+	if record.Found {
+		fmt.Fprintln(&s, "最近看見", stamp(record.Seen))
 	}
-	switch status {
+	switch record.Status {
 	case "sent":
-		fmt.Fprintln(&s, "通知：已發送", stamp(sent))
+		fmt.Fprintln(&s, "通知：已發送", stamp(record.Sent))
 	case "sending":
 		fmt.Fprintln(&s, "通知：發送中")
 	case "pending":
 		fmt.Fprintln(&s, "通知：等待發送")
 	case "failed":
-		fmt.Fprintln(&s, "通知：發送失敗，下次重試", stamp(retry))
+		fmt.Fprintln(&s, "通知：發送失敗，下次重試", stamp(record.Retry))
 	default:
-		if baseline {
+		if record.Baseline {
 			fmt.Fprintln(&s, "通知：首次掃描基準，不推播")
 		} else {
 			fmt.Fprintln(&s, "通知：尚無通知紀錄")
 		}
 	}
-	ev := f.Evaluation
-	if !found {
+	ev := record.Evaluation
+	if !record.Found {
 		return s.String() + "本機查無物件資料，可能未出現在搜尋結果或已清理，無法判定原因。", nil
 	}
 	if ev == nil {

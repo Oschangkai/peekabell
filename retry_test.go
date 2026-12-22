@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func enqueuePhotos(t *testing.T, a *app, id string, n int) search.Listing {
@@ -18,8 +19,8 @@ func enqueuePhotos(t *testing.T, a *app, id string, n int) search.Listing {
 	for i := range n {
 		l.Photos = append(l.Photos, fmt.Sprintf("https://invalid.test/%d.jpg", i))
 	}
-	must(t, save(a.db, l, ""))
-	must(t, finish(a.db, a.cfg.Load(), "run", map[string]search.Matches{id: {"": {"filter"}}}))
+	must(t, store.Save(a.db, l, ""))
+	must(t, store.Finish(a.db, a.cfg.Load(), "run", map[string]search.Matches{id: {"": {"filter"}}}))
 	return l
 }
 
@@ -81,9 +82,9 @@ func TestPhotoRetry(t *testing.T) {
 				})}
 				must(t, a.drain(t.Context()))
 				check(t, a, "SELECT count(*) FROM notification_parts", 1)
-				must(t, initialize(a.db))
+				must(t, store.Initialize(a.db))
 				a.cfg.Load().Telegram.Chat = -33
-				must(t, save(a.db, search.Listing{ID: "7", Seen: 2, Photos: []string{"https://invalid.test/new"}}, ""))
+				must(t, store.Save(a.db, search.Listing{ID: "7", Seen: 2, Photos: []string{"https://invalid.test/new"}}, ""))
 				must(t, a.drain(t.Context()))
 				check(t, a, "SELECT count(*) FROM notification_parts", 1)
 				time.Sleep(time.Minute)
@@ -125,7 +126,7 @@ func TestNotificationBackoff(t *testing.T) {
 		})}
 		must(t, a.drain(t.Context()))
 		a.retryAfter = time.Time{}
-		must(t, initialize(a.db))
+		must(t, store.Initialize(a.db))
 		time.Sleep(17 * time.Minute)
 		must(t, a.drain(t.Context()))
 		if main != 1 || groups != 1 {

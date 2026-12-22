@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func BenchmarkInitialize(b *testing.B) {
@@ -14,7 +15,7 @@ func BenchmarkInitialize(b *testing.B) {
 	}
 	defer db.Close()
 	for b.Loop() {
-		if e := initialize(db); e != nil {
+		if e := store.Initialize(db); e != nil {
 			b.Fatal(e)
 		}
 	}

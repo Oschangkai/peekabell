@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"database/sql"
@@ -16,7 +16,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-func initialize(db *sql.DB) error {
+func Initialize(db *sql.DB) error {
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
 		return err
@@ -42,7 +42,7 @@ func initialize(db *sql.DB) error {
 }
 
 func encode(x any) string { b, _ := json.Marshal(x); return string(b) }
-func load(db *sql.DB, id string) (search.Listing, error) {
+func Load(db *sql.DB, id string) (search.Listing, error) {
 	l := search.Listing{ID: id}
 	var s, p, d string
 	err := db.QueryRow(`SELECT last_seen_at,coalesce(detail_at,0),title,url,coalesce(rent,0),summary,photos,detail FROM listings WHERE id=?`, id).Scan(&l.Seen, &l.DetailAt, &l.Title, &l.URL, &l.Rent, &s, &p, &d)
@@ -53,14 +53,14 @@ func load(db *sql.DB, id string) (search.Listing, error) {
 	return l, err
 }
 
-func save(db *sql.DB, l search.Listing, filteredOn string) error {
+func Save(db *sql.DB, l search.Listing, filteredOn string) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if filteredOn != "" {
-		if err = addStats(tx, filteredOn, counts{Filtered: 1}); err != nil {
+		if err = AddStats(tx, filteredOn, Counts{Filtered: 1}); err != nil {
 			return err
 		}
 	}
@@ -96,7 +96,7 @@ func save(db *sql.DB, l search.Listing, filteredOn string) error {
 	return tx.Commit()
 }
 
-func finish(db *sql.DB, c *search.Config, run string, matched map[string]search.Matches) error {
+func Finish(db *sql.DB, c *search.Config, run string, matched map[string]search.Matches) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -125,7 +125,7 @@ func finish(db *sql.DB, c *search.Config, run string, matched map[string]search.
 	return tx.Commit()
 }
 
-func cleanup(db *sql.DB, now time.Time) error {
+func Cleanup(db *sql.DB, now time.Time) error {
 	_, err := db.Exec(`DELETE FROM listings WHERE last_seen_at<? AND id NOT IN (SELECT listing_id FROM favorites)
  AND id NOT IN (SELECT listing_id FROM notifications WHERE status!='sent')
  AND id NOT IN (SELECT listing_id FROM notification_parts);
@@ -134,44 +134,44 @@ func cleanup(db *sql.DB, now time.Time) error {
 	return err
 }
 
-type rentChange struct {
-	at   time.Time
-	rent int
-	diff *int
+type RentChange struct {
+	At   time.Time
+	Rent int
+	Diff *int
 }
 
-func (a *app) getRentHistory(id string, offset, limit int) ([]rentChange, error) {
-	rows, err := a.db.Query(`SELECT observed_at,rent,rent-lag(rent) OVER(ORDER BY observed_at)
+func GetRentHistory(db *sql.DB, id string, offset, limit int) ([]RentChange, error) {
+	rows, err := db.Query(`SELECT observed_at,rent,rent-lag(rent) OVER(ORDER BY observed_at)
  FROM rent_history WHERE listing_id=? ORDER BY observed_at DESC LIMIT ? OFFSET ?`, id, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var entries []rentChange
+	var entries []RentChange
 	for rows.Next() {
 		var ms int64
-		var entry rentChange
-		if err := rows.Scan(&ms, &entry.rent, &entry.diff); err != nil {
+		var entry RentChange
+		if err := rows.Scan(&ms, &entry.Rent, &entry.Diff); err != nil {
 			return nil, err
 		}
-		entry.at = time.UnixMilli(ms)
+		entry.At = time.UnixMilli(ms)
 		entries = append(entries, entry)
 	}
 	return entries, rows.Err()
 }
 
-type favorite struct{ id, title string }
+type Favorite struct{ ID, Title string }
 
-func (a *app) getFavorites(offset, limit int) ([]favorite, error) {
-	rows, err := a.db.Query("SELECT id,title FROM listings JOIN favorites ON id=listing_id ORDER BY added_at DESC,id LIMIT ? OFFSET ?", limit, offset)
+func GetFavorites(db *sql.DB, offset, limit int) ([]Favorite, error) {
+	rows, err := db.Query("SELECT id,title FROM listings JOIN favorites ON id=listing_id ORDER BY added_at DESC,id LIMIT ? OFFSET ?", limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var entries []favorite
+	var entries []Favorite
 	for rows.Next() {
-		var item favorite
-		if err := rows.Scan(&item.id, &item.title); err != nil {
+		var item Favorite
+		if err := rows.Scan(&item.ID, &item.Title); err != nil {
 			return nil, err
 		}
 		entries = append(entries, item)
@@ -179,12 +179,12 @@ func (a *app) getFavorites(offset, limit int) ([]favorite, error) {
 	return entries, rows.Err()
 }
 
-func (a *app) setFavorite(id string, enabled bool) error {
+func SetFavorite(db *sql.DB, id string, enabled bool) error {
 	if enabled {
-		_, err := a.db.Exec("INSERT OR IGNORE INTO favorites VALUES(?,?)", id, time.Now().UnixMilli())
+		_, err := db.Exec("INSERT OR IGNORE INTO favorites VALUES(?,?)", id, time.Now().UnixMilli())
 		return err
 	}
-	_, err := a.db.Exec("DELETE FROM favorites WHERE listing_id=?", id)
+	_, err := db.Exec("DELETE FROM favorites WHERE listing_id=?", id)
 	return err
 }
 
@@ -195,11 +195,11 @@ func encodeMatches(groups search.Matches) string {
 	return encode(groups)
 }
 
-func (a *app) listingState(id string) (bool, search.Matches, error) {
+func ListingState(db *sql.DB, id string) (bool, search.Matches, error) {
 	var fav bool
 	var raw string
 	var names search.Matches
-	err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM favorites WHERE listing_id=?),coalesce((SELECT filter_names FROM notifications WHERE listing_id=?),'[]')", id, id).Scan(&fav, &raw)
+	err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM favorites WHERE listing_id=?),coalesce((SELECT filter_names FROM notifications WHERE listing_id=?),'[]')", id, id).Scan(&fav, &raw)
 	if err == nil {
 		if strings.HasPrefix(raw, "[") {
 			var legacy []string
@@ -212,7 +212,7 @@ func (a *app) listingState(id string) (bool, search.Matches, error) {
 	return fav, names, err
 }
 
-func archivedListing(db *sql.DB, id string) (bool, error) {
+func ArchivedListing(db *sql.DB, id string) (bool, error) {
 	var archived bool
 	err := db.QueryRow(`SELECT (EXISTS(SELECT 1 FROM baseline_ids WHERE listing_id=?)
  OR EXISTS(SELECT 1 FROM notifications WHERE listing_id=? AND status='sent'))

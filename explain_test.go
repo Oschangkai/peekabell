@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func TestExplain(t *testing.T) {
@@ -24,7 +25,7 @@ func TestExplain(t *testing.T) {
 		t.Fatal(groups)
 	}
 	l.Evaluation = ev
-	must(t, save(a.db, l, ""))
+	must(t, store.Save(a.db, l, ""))
 	_, err := a.db.Exec("INSERT INTO notifications(listing_id,status,sent_at) VALUES('42','sent',1000)")
 	must(t, err)
 	read := func(id string, wants ...string) string {
@@ -41,11 +42,11 @@ func TestExplain(t *testing.T) {
 	read("42", "家庭＋低預算｜排除", "月租 ≤ 23000（實際：25000）", "必備設備 冰箱", "排除關鍵字「捷運」", "寬鬆｜符合", "無法確認（不據此排除） 必備設備 冷氣", "已發送 1970-01-01 00:00:01")
 	l.Seen++
 	_, l.Evaluation = search.Evaluate(l, rules[1:], "cache")
-	must(t, save(a.db, l, ""))
+	must(t, store.Save(a.db, l, ""))
 	if strings.Contains(read("42", "快取詳情", "已發送"), "低預算") {
 		t.Fatal("stale reasons")
 	}
-	must(t, save(a.db, search.Listing{ID: "88", Seen: 1}, ""))
+	must(t, store.Save(a.db, search.Listing{ID: "88", Seen: 1}, ""))
 	_, err = a.db.Exec("INSERT INTO baseline_ids VALUES('88')")
 	must(t, err)
 	read("88", "尚無篩選紀錄", "首次掃描基準")
@@ -79,7 +80,7 @@ func TestExplainCLI(t *testing.T) {
 	db, err := sql.Open("sqlite", "peekabell.db")
 	must(t, err)
 	defer db.Close()
-	must(t, initialize(db))
+	must(t, store.Initialize(db))
 	must(t, os.WriteFile("peekabell.db.lock", nil, 0600))
 	must(t, execute(t.Context(), []string{"explain", "42"}))
 }

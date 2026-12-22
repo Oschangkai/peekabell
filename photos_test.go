@@ -11,6 +11,7 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func TestDetailAlbum(t *testing.T) {
@@ -59,8 +60,8 @@ func TestPhotoGroups(t *testing.T) {
 				for i := range n {
 					l.Photos = append(l.Photos, fmt.Sprintf("https://invalid.test/%d.jpg", i))
 				}
-				must(t, save(a.db, l, ""))
-				must(t, finish(a.db, a.cfg.Load(), "r", map[string]search.Matches{"7": {"": {"A"}}}))
+				must(t, store.Save(a.db, l, ""))
+				must(t, store.Finish(a.db, a.cfg.Load(), "r", map[string]search.Matches{"7": {"": {"A"}}}))
 				var photos, methods []string
 				a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
 					methods = append(methods, r.URL.Path)

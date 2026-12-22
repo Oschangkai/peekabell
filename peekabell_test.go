@@ -16,6 +16,7 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 func must(t *testing.T, e error) {
@@ -36,7 +37,7 @@ func setup(t *testing.T) *app {
 	db, e := sql.Open("sqlite", ":memory:")
 	must(t, e)
 	t.Cleanup(func() { db.Close() })
-	must(t, initialize(db))
+	must(t, store.Initialize(db))
 	a := &app{db: db, admins: map[int64]bool{17: true}}
 	a.cfg.Store(c)
 	return a
@@ -156,10 +157,10 @@ func TestOfflineRun(t *testing.T) {
 		}
 		return 200, fixture
 	})
-	run := func() (counts, error) { return (scanRun{Client: n}).scan(t.Context(), c, "abc", func(string) {}) }
+	run := func() (store.Counts, error) { return (scanRun{Client: n}).scan(t.Context(), c, "abc", func(string) {}) }
 	count, e := run()
 	must(t, e)
-	if count != (counts{2, 1, 0}) || !slices.Equal(requests, []string{"/list", "/1"}) {
+	if count != (store.Counts{Scraped: 2, Filtered: 1}) || !slices.Equal(requests, []string{"/list", "/1"}) {
 		t.Fatal(count, requests)
 	}
 	check(t, a, "SELECT json_extract(attributes,'$.evaluation.stage') FROM listing_facts WHERE listing_id='1'", "detail")
@@ -180,7 +181,7 @@ func TestOfflineRun(t *testing.T) {
 	check(t, a, "SELECT count(*) FROM notifications", 1)
 	check(t, a, "SELECT count(*) FROM rent_history", 2)
 	check(t, a, "SELECT scraped FROM daily_stats", 4)
-	l, e := load(a.db, "1")
+	l, e := store.Load(a.db, "1")
 	must(t, e)
 	if l.Lat != 25.01 || l.Layout != "3房2廳1衛" {
 		t.Fatal(l)
@@ -212,11 +213,11 @@ func TestQueue(t *testing.T) {
 	for i, r := range []int{25000, 25000, 0, 23000, 25000} {
 		l.Rent = r
 		l.Seen = int64(i + 1)
-		must(t, save(a.db, l, ""))
+		must(t, store.Save(a.db, l, ""))
 	}
 	check(t, a, "SELECT count(*) FROM rent_history", 3)
 	matches := map[string]search.Matches{"1": {"": {"A", "B"}}}
-	commit := func() { must(t, finish(a.db, c, "run", matches)) }
+	commit := func() { must(t, store.Finish(a.db, c, "run", matches)) }
 	commit()
 	calls := 0
 	a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
@@ -241,7 +242,7 @@ func TestQueue(t *testing.T) {
 	}
 	_, e := a.db.Exec("UPDATE notifications SET status='sending'")
 	must(t, e)
-	must(t, initialize(a.db))
+	must(t, store.Initialize(a.db))
 	c.Telegram.Chat = -66
 	must(t, deliver())
 	check(t, a, "SELECT chat_id FROM notifications", -66)
@@ -252,11 +253,11 @@ func TestQueue(t *testing.T) {
 	}
 	_, e = a.db.Exec("INSERT INTO favorites VALUES('1',1)")
 	must(t, e)
-	must(t, cleanup(a.db, time.Now()))
+	must(t, store.Cleanup(a.db, time.Now()))
 	check(t, a, "SELECT count(*) FROM listings", 1)
 	_, e = a.db.Exec("DELETE FROM favorites")
 	must(t, e)
-	must(t, cleanup(a.db, time.Now()))
+	must(t, store.Cleanup(a.db, time.Now()))
 	check(t, a, "SELECT count(*) FROM rent_history", 0)
 	check(t, a, "SELECT status FROM notifications", "sent")
 }
@@ -266,7 +267,7 @@ func TestBaseline(t *testing.T) {
 	c := a.cfg.Load()
 	c.NotifyOnFirstScan = false
 	for i := 1; i <= 2; i++ {
-		must(t, finish(a.db, c, "r", map[string]search.Matches{fmt.Sprint(i): {}, "1": {}}))
+		must(t, store.Finish(a.db, c, "r", map[string]search.Matches{fmt.Sprint(i): {}, "1": {}}))
 	}
 	check(t, a, "SELECT listing_id FROM baseline_ids", "1")
 	check(t, a, "SELECT listing_id FROM notifications", "2")
@@ -384,3 +385,5 @@ func TestFirstScanConfig(t *testing.T) {
 		}
 	}
 }
+
+func encode(x any) string { b, _ := json.Marshal(x); return string(b) }

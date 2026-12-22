@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 type user struct {
@@ -121,7 +122,7 @@ func formatButtons(prefix string) []fields {
 }
 
 func (a *app) card(l search.Listing, format string) (string, keyboard) {
-	fav, names, err := a.listingState(l.ID)
+	fav, names, err := store.ListingState(a.db, l.ID)
 	if err != nil {
 		dbLog.warn("listing_state_failed", "讀取物件狀態失敗", "error", err)
 	}
@@ -150,7 +151,7 @@ func (a *app) info(c *search.Config) string {
 }
 
 func (a *app) history(id string, zone *time.Location, offset int) (string, keyboard) {
-	entries, err := a.getRentHistory(id, offset, 21)
+	entries, err := store.GetRentHistory(a.db, id, offset, 21)
 	if err != nil {
 		return "讀取失敗", nil
 	}
@@ -162,7 +163,7 @@ func (a *app) history(id string, zone *time.Location, offset int) (string, keybo
 			k = append(k, []fields{button("較早", fmt.Sprintf("price:%s:%d", id, offset+20))})
 			break
 		}
-		diff := entry.diff
+		diff := entry.Diff
 		s := "首次記錄"
 		if diff != nil {
 			if *diff < 0 {
@@ -171,7 +172,7 @@ func (a *app) history(id string, zone *time.Location, offset int) (string, keybo
 				s = "+" + money(*diff)
 			}
 		}
-		lines = append(lines, fmt.Sprintf("%s  %s（%s）", entry.at.In(zone).Format("01/02 15:04"), money(entry.rent), s))
+		lines = append(lines, fmt.Sprintf("%s  %s（%s）", entry.At.In(zone).Format("01/02 15:04"), money(entry.Rent), s))
 	}
 	if offset > 0 {
 		k = append(k, []fields{button("較新", fmt.Sprintf("price:%s:%d", id, offset-20))})
@@ -183,7 +184,7 @@ func (a *app) history(id string, zone *time.Location, offset int) (string, keybo
 }
 
 func (a *app) favorites(offset int) (string, keyboard) {
-	entries, err := a.getFavorites(offset, 11)
+	entries, err := store.GetFavorites(a.db, offset, 11)
 	if err != nil {
 		return "讀取失敗", nil
 	}
@@ -194,7 +195,7 @@ func (a *app) favorites(offset int) (string, keyboard) {
 			k = append(k, []fields{button("下一頁", fmt.Sprintf("favorites:%d", offset+10))})
 			break
 		}
-		k = append(k, []fields{button(clip(search.First(entry.title, entry.id), 36), fmt.Sprintf("fav:%d:view:%s", offset, entry.id))})
+		k = append(k, []fields{button(clip(search.First(entry.Title, entry.ID), 36), fmt.Sprintf("fav:%d:view:%s", offset, entry.ID))})
 	}
 	if offset > 0 {
 		k = append(k, []fields{button("上一頁", fmt.Sprintf("favorites:%d", offset-10))})
@@ -419,7 +420,7 @@ func (a *app) handle(ctx context.Context, u update) {
 		if favoritePage == "" || id == 0 {
 			return
 		}
-		l, err := load(a.db, arg)
+		l, err := store.Load(a.db, arg)
 		msg := "目前沒有可查看的圖片。"
 		if err == nil && len(l.Photos) > 0 {
 			if err = a.bot.sendPhotos(ctx, chat, id, l.Photos); err == nil {
@@ -431,7 +432,7 @@ func (a *app) handle(ctx context.Context, u update) {
 		a.bot.message(ctx, chat, 0, "", msg, nil)
 	case "add", "remove", "view", "price":
 		lid, mode, _ := strings.Cut(arg, ":")
-		l, e := load(a.db, lid)
+		l, e := store.Load(a.db, lid)
 		if e != nil {
 			show("物件資料已過保存期限", nil)
 			return
@@ -442,7 +443,7 @@ func (a *app) handle(ctx context.Context, u update) {
 			return
 		}
 		if action == "add" || action == "remove" {
-			e = a.setFavorite(lid, action == "add")
+			e = store.SetFavorite(a.db, lid, action == "add")
 		}
 		if e != nil {
 			show("最愛更新失敗", nil)

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"database/sql"
+
 	"fmt"
 	"io"
 	"net/http"
@@ -199,18 +199,6 @@ func TestScrapeTiming(t *testing.T) {
 			})
 		})
 	}
-}
-
-func TestStatsRename(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	must(t, err)
-	defer db.Close()
-	_, err = db.Exec("CREATE TABLE daily_stats(local_date TEXT PRIMARY KEY,crawled INTEGER,filtered INTEGER,delivered INTEGER); INSERT INTO daily_stats VALUES('2026-12-21',42,2,3)")
-	must(t, err)
-	must(t, initialize(db))
-	must(t, initialize(db))
-	check(t, &app{db: db}, "SELECT scraped FROM daily_stats", 42)
-	check(t, &app{db: db}, "SELECT initial_complete FROM scan_state", 1)
 }
 
 func TestScrapeOverride(t *testing.T) {

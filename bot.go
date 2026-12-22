@@ -21,7 +21,11 @@ type apiError struct{ Code, Retry int }
 
 func (e apiError) Error() string { return fmt.Sprintf("Telegram HTTP %d", e.Code) }
 func (b bot) call(ctx context.Context, method string, p fields, out any) error {
-	req, e := http.NewRequestWithContext(ctx, "POST", b.url+method, bytes.NewReader([]byte(encode(p))))
+	body, e := json.Marshal(p)
+	if e != nil {
+		return e
+	}
+	req, e := http.NewRequestWithContext(ctx, "POST", b.url+method, bytes.NewReader(body))
 	if e != nil {
 		return errors.New("Telegram URL 無效")
 	}
