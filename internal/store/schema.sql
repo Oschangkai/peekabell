@@ -43,3 +43,7 @@ CREATE TABLE IF NOT EXISTS notification_parts(
 CREATE INDEX IF NOT EXISTS parts_due ON notification_parts(retry_at);
 CREATE TABLE IF NOT EXISTS telegram_pause(id INTEGER PRIMARY KEY CHECK(id=1),until_ms INTEGER NOT NULL);
 INSERT OR IGNORE INTO telegram_pause VALUES(1,0);
+CREATE TABLE IF NOT EXISTS album_links(
+ listing_id TEXT PRIMARY KEY REFERENCES listings(id) ON DELETE CASCADE,
+ message_id INTEGER NOT NULL
+);

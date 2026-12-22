@@ -91,7 +91,7 @@ func QuotedRules(text string, page int) (string, Keyboard, Fields) {
 		buttons = append(buttons, Button("下一頁", fmt.Sprintf("rules:%d", page+1)))
 	}
 	body := pages[page]
-	return body, Keyboard{buttons}, Fields{"type": "blockquote", "offset": 0, "length": len(utf16.Encode([]rune(body)))}
+	return body, Keyboard{buttons}, Fields{"type": "expandable_blockquote", "offset": 0, "length": len(utf16.Encode([]rune(body)))}
 }
 
 func Money(n int) string {

@@ -154,7 +154,7 @@ func TestManualScrapeProgress(t *testing.T) {
 		if !strings.Contains(stream, "隨機間隔 2～13 秒") {
 			t.Error("missing request interval range")
 		}
-		for _, want := range []string{"第 1/7 頁，剩餘 6 頁", "第 7/7 頁，剩餘 0 頁", "去重後 190 筆", "比對進度", "目前符合", "詳情讀取"} {
+		for _, want := range []string{"1/3｜取得清單", "2/3｜比對詳情", "3/3｜爬取完成", "第 1/7 頁，剩餘 6 頁", "第 7/7 頁，剩餘 0 頁", "去重後 190 筆", "比對進度", "目前符合", "詳情讀取"} {
 			if !strings.Contains(stream, want) {
 				t.Errorf("missing %s", want)
 			}

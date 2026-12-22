@@ -131,26 +131,65 @@ func (a *app) history(id string, zone *time.Location, offset int) (string, teleg
 }
 
 func (a *app) favorites(offset int) (string, telegram.Keyboard) {
-	entries, err := store.GetFavorites(a.db, offset, 11)
+	const size = 5
+	offset = max(0, offset)
+	entries, err := store.GetFavorites(a.db, offset, size+1)
 	if err != nil {
 		return "讀取失敗", nil
 	}
-
-	k := telegram.Keyboard{}
-	for _, entry := range entries {
-		if len(k) == 10 {
-			k = append(k, []telegram.Fields{telegram.Button("下一頁", fmt.Sprintf("favorites:%d", offset+10))})
-			break
+	if len(entries) == 0 {
+		if offset > 0 {
+			return a.favorites(0)
 		}
-		k = append(k, []telegram.Fields{telegram.Button(telegram.Clip(search.First(entry.Title, entry.ID), 36), fmt.Sprintf("fav:%d:view:%s", offset, entry.ID))})
-	}
-	if offset > 0 {
-		k = append(k, []telegram.Fields{telegram.Button("上一頁", fmt.Sprintf("favorites:%d", offset-10))})
-	}
-	if len(k) == 0 {
 		return "尚無最愛物件", nil
 	}
-	return "最愛物件", k
+	var body strings.Builder
+	fmt.Fprintf(&body, "⭐ 最愛物件 · 第 %d 頁", offset/size+1)
+	var choices, nav []telegram.Fields
+	for i, entry := range entries[:min(len(entries), size)] {
+		label := strconv.Itoa(i + 1)
+		title := strings.Join(strings.Fields(entry.Title), " ")
+		rent := "租金未詳"
+		if entry.Rent > 0 {
+			rent = "$" + telegram.Money(entry.Rent)
+		}
+		fmt.Fprintf(&body, "\n%s｜%s · %s", label, rent, telegram.Clip(search.First(title, entry.ID), 13))
+		choices = append(choices, telegram.Button(label, fmt.Sprintf("fav:%d:view:%s", offset, entry.ID)))
+	}
+	k := telegram.Keyboard{choices}
+	if offset > 0 {
+		nav = append(nav, telegram.Button("上一頁", fmt.Sprintf("favorites:%d", max(0, offset-size))))
+	}
+	if len(entries) > size {
+		nav = append(nav, telegram.Button("下一頁", fmt.Sprintf("favorites:%d", offset+size)))
+	}
+	if len(nav) > 0 {
+		k = append(k, nav)
+	}
+	return body.String(), k
+}
+
+func (a *app) favoritePhotos(chat int64, l search.Listing) []telegram.Fields {
+	var row []telegram.Fields
+	// Telegram private message links use the channel ID without the Bot API offset.
+	const channelOffset int64 = 1_000_000_000_000
+	if chat < -channelOffset && chat > -2*channelOffset {
+		mid, err := store.PhotoOrigin(a.db, l.ID, chat)
+		if err != nil {
+			dbLog.warn("photo_origin_failed", "無法讀取原訊息", "error", err)
+		}
+		if mid > 0 {
+			row = append(row, telegram.Fields{"text": "↗ 查看原圖訊息", "url": fmt.Sprintf("https://t.me/c/%d/%d", -chat-channelOffset, mid)})
+		}
+	}
+	if len(l.Photos) > 1 {
+		label := fmt.Sprintf("🖼 查看圖片（%d）", len(l.Photos))
+		if len(row) > 0 {
+			label = "原地翻閱"
+		}
+		row = append(row, telegram.Button(label, "photos:"+l.ID))
+	}
+	return row
 }
 
 func (a *app) handle(ctx context.Context, u telegram.Update) {
@@ -196,7 +235,9 @@ func (a *app) handle(ctx context.Context, u telegram.Update) {
 		if favoritePage != "" {
 			for _, row := range k {
 				for _, b := range row {
-					b["callback_data"] = "fav:" + favoritePage + ":" + b["callback_data"].(string)
+					if data, ok := b["callback_data"].(string); ok {
+						b["callback_data"] = "fav:" + favoritePage + ":" + data
+					}
 				}
 			}
 			if !strings.HasPrefix(cmd, "price:") {
@@ -367,16 +408,32 @@ func (a *app) handle(ctx context.Context, u telegram.Update) {
 		if favoritePage == "" || id == 0 {
 			return
 		}
-		l, err := store.Load(a.db, arg)
-		msg := "目前沒有可查看的圖片。"
-		if err == nil && len(l.Photos) > 0 {
-			if err = a.bot.SendPhotos(ctx, chat, id, l.Photos); err == nil {
-				return
-			}
-			telegramLog.warn("favorite_photos_failed", "最愛圖片傳送失敗", "listing", arg, "error", err)
-			msg = "圖片未能全部送出，請稍後再試。"
+		lid, raw, explicit := strings.Cut(arg, ":")
+		index, _ := strconv.Atoi(raw)
+		l, err := store.Load(a.db, lid)
+		if err != nil || index < 0 || index >= len(l.Photos) {
+			return
 		}
-		a.bot.Message(ctx, chat, 0, "", msg, nil)
+		if explicit || photo == "" {
+			cover = l.Photos[index]
+		}
+		var nav []telegram.Fields
+		for _, step := range []int{-1, 1} {
+			next := index + step
+			if next >= 0 && next < len(l.Photos) {
+				label := "下一張"
+				if step < 0 {
+					label = "上一張"
+				}
+				nav = append(nav, telegram.Button(label, fmt.Sprintf("photos:%s:%d", lid, next)))
+			}
+		}
+		k := telegram.Keyboard{}
+		if len(nav) > 0 {
+			k = append(k, nav)
+		}
+		k = append(k, []telegram.Fields{telegram.Button("返回物件", "view:"+lid+":cover")})
+		show(fmt.Sprintf("🖼 %d/%d · %s", index+1, len(l.Photos), telegram.Clip(l.Title, 32)), k)
 	case "add", "remove", "view", "price":
 		lid, mode, _ := strings.Cut(arg, ":")
 		l, e := store.Load(a.db, lid)
@@ -396,12 +453,18 @@ func (a *app) handle(ctx context.Context, u telegram.Update) {
 			show("最愛更新失敗", nil)
 			return
 		}
+		resetCover := mode == "cover"
+		if resetCover {
+			mode = ""
+		}
 		text, k := a.card(l, search.First(mode, c.Telegram.Format))
 		if favoritePage != "" && len(l.Photos) > 0 {
-			if photo == "" {
+			if photo == "" || resetCover {
 				cover = l.Photos[0]
 			}
-			k = append(k, []telegram.Fields{telegram.Button(fmt.Sprintf("🖼 查看圖片（%d）", len(l.Photos)), "photos:"+lid)})
+			if row := a.favoritePhotos(chat, l); len(row) > 0 {
+				k = append(k, row)
+			}
 		}
 		show(text, k)
 	}

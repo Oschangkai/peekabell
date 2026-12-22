@@ -76,7 +76,7 @@ func (n scanRun) list(ctx context.Context, c *search.Config, report func(string)
 				remaining = 0
 			}
 			scrapeLog.info("page", "取得清單", "run", n.Run, "query", queryNo, "queries", len(c.Plans), "page", pageNo, "pages", pages, "remaining", remaining, "total", total, "unique", len(all))
-			report(fmt.Sprintf("清單查詢 %d/%d · 第 %d/%d 頁，剩餘 %d 頁\n本組共 %d 筆，累計去重後 %d 筆", queryNo, len(c.Plans), pageNo, pages, remaining, total, len(all)))
+			report(fmt.Sprintf("●○○ 1/3｜取得清單\n查詢 %d/%d · 第 %d/%d 頁，剩餘 %d 頁\n本組共 %d 筆，累計去重後 %d 筆", queryNo, len(c.Plans), pageNo, pages, remaining, total, len(all)))
 			if remaining == 0 {
 				break
 			}
@@ -101,7 +101,7 @@ func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report 
 	result.Scraped = len(all)
 	if listErr == nil && len(all) > 0 {
 		scrapeLog.info("list_complete", "清單完成，開始比對詳情", "run", run, "unique", len(all), "min_gap_seconds", search.MinGapSeconds, "max_gap_seconds", search.MaxGapSeconds)
-		report(fmt.Sprintf("清單完成，去重後 %d 筆\n開始比對詳情，Nest 請求隨機間隔 %d～%d 秒", len(all), search.MinGapSeconds, search.MaxGapSeconds))
+		report(fmt.Sprintf("●●○ 2/3｜比對詳情\n清單去重後 %d 筆\n請求隨機間隔 %d～%d 秒", len(all), search.MinGapSeconds, search.MaxGapSeconds))
 	}
 	lastUpdate := time.Now()
 	var fetched, cached, failed int
@@ -171,7 +171,7 @@ func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report 
 		processed := len(matched) + result.Filtered
 		if listErr == nil && processed < len(all) && time.Since(lastUpdate) >= progressInterval {
 			scrapeLog.info("progress", "比對詳情", "run", run, "processed", processed, "total", len(all), "remaining", len(all)-processed, "matched", len(matched), "filtered", result.Filtered, "fetched", fetched, "cached", cached, "failed", failed)
-			report(fmt.Sprintf("比對進度 %d/%d 筆，剩餘 %d 筆\n目前符合 %d 筆，過濾 %d 筆\n詳情讀取 %d 筆，沿用舊資料 %d 筆，失敗 %d 筆", processed, len(all), len(all)-processed, len(matched), result.Filtered, fetched, cached, failed))
+			report(fmt.Sprintf("●●○ 2/3｜比對詳情\n比對進度 %d/%d 筆，剩餘 %d 筆\n目前符合 %d 筆，過濾 %d 筆\n詳情讀取 %d · 快取 %d · 失敗 %d", processed, len(all), len(all)-processed, len(matched), result.Filtered, fetched, cached, failed))
 			lastUpdate = time.Now()
 		}
 	}

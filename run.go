@@ -30,7 +30,7 @@ func (a *app) runScrape(ctx context.Context, opts scrapeOptions) error {
 		}
 	}
 	defer func() { a.mu.Lock(); a.progress = ""; a.mu.Unlock() }()
-	report(fmt.Sprintf("開始爬取，共 %d 組查詢", len(c.Plans)))
+	report(fmt.Sprintf("●○○ 1/3｜取得清單\n開始爬取，共 %d 組查詢", len(c.Plans)))
 	source := scanRun{Client: a.source}
 	source.Warn = scrapeLog.warn
 	source.Confirmed = manual && opts.confirmed
@@ -55,7 +55,7 @@ func (a *app) runScrape(ctx context.Context, opts scrapeOptions) error {
 		return err
 	}
 	queued, err := store.NotificationCount(a.db, run)
-	text := fmt.Sprintf("爬取完成，耗時 %s\n共 %d 筆，符合 %d 筆，過濾 %d 筆", time.Since(start).Round(time.Second), result.Scraped, result.Scraped-result.Filtered, result.Filtered)
+	text := fmt.Sprintf("●●● 3/3｜爬取完成 · %s\n共 %d 筆\n符合 %d 筆，過濾 %d 筆", time.Since(start).Round(time.Second), result.Scraped, result.Scraped-result.Filtered, result.Filtered)
 	if err == nil {
 		text += fmt.Sprintf("\n新增通知 %d 則", queued)
 	} else {

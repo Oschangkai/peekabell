@@ -76,6 +76,10 @@ func TestPhotoRetry(t *testing.T) {
 						if groups == 2 {
 							return 503, `{"ok":false}`
 						}
+						if groups == 1 {
+							return 200, `{"ok":true,"result":[{"message_id":78}]}`
+						}
+						return 200, `{"ok":true,"result":[{"message_id":88}]}`
 					default:
 						t.Fatal(r.URL.Path)
 					}
@@ -92,6 +96,9 @@ func TestPhotoRetry(t *testing.T) {
 				must(t, a.drain(t.Context()))
 				check(t, a, "SELECT count(*) FROM notification_parts", 0)
 				check(t, a, "SELECT sum(delivered) FROM daily_stats", 1)
+				if n == 21 {
+					check(t, a, "SELECT message_id FROM album_links", 78)
+				}
 				if main != 1 || n == 1 && edit != 2 || n == 21 && groups != 4 {
 					t.Fatal(main, edit, groups)
 				}
@@ -120,6 +127,7 @@ func TestNotificationBackoff(t *testing.T) {
 				if groups == 1 {
 					return 429, `{"ok":false,"parameters":{"retry_after":1200}}`
 				}
+				return 200, `{"ok":true,"result":[{"message_id":8}]}`
 			default:
 				t.Fatal(r.URL.Path)
 			}

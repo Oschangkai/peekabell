@@ -78,6 +78,7 @@ func LoadDue(db *sql.DB, jobs chan<- string) error {
 }
 
 type PhotoPart struct {
+	MessageID        int64
 	Offset, Failures int
 	Photos           []string
 }
@@ -107,8 +108,20 @@ func DuePhotos(db *sql.DB, id string) ([]PhotoPart, int64, int64, error) {
 
 func FinishPart(db *sql.DB, id string, p PhotoPart, at time.Time) error {
 	if at.IsZero() {
-		_, err := db.Exec("DELETE FROM notification_parts WHERE listing_id=? AND part=?", id, p.Offset)
-		return err
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if p.Offset == 0 && p.MessageID > 0 {
+			if _, err = tx.Exec("INSERT OR REPLACE INTO album_links(listing_id,message_id) VALUES(?,?)", id, p.MessageID); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.Exec("DELETE FROM notification_parts WHERE listing_id=? AND part=?", id, p.Offset); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	_, err := db.Exec("UPDATE notification_parts SET failures=?,retry_at=? WHERE listing_id=? AND part=?", p.Failures, at.UnixMilli(), id, p.Offset)
 	return err
@@ -122,4 +135,15 @@ func RestorePause(db *sql.DB) (time.Time, error) {
 func SavePause(db *sql.DB, until time.Time) error {
 	_, err := db.Exec("UPDATE telegram_pause SET until_ms=max(until_ms,?)", until.UnixMilli())
 	return err
+}
+
+// PhotoOrigin falls back to the notification for single photos and older albums.
+func PhotoOrigin(db *sql.DB, id string, chat int64) (int64, error) {
+	var mid int64
+	err := db.QueryRow(`SELECT coalesce(a.message_id,n.message_id,0) FROM notifications n
+ LEFT JOIN album_links a USING(listing_id) WHERE n.listing_id=? AND n.chat_id=? AND n.status='sent'`, id, chat).Scan(&mid)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return mid, err
 }

@@ -122,18 +122,7 @@ func TestFavoriteNavigation(t *testing.T) {
 			return 200, `{"ok":true,"result":true}`
 		}
 		if r.URL.Path == "/sendPhoto" || r.URL.Path == "/sendMediaGroup" {
-			var payload struct {
-				Photo string
-				Reply struct {
-					ID int64 `json:"message_id"`
-				} `json:"reply_parameters"`
-			}
-			must(t, json.NewDecoder(r.Body).Decode(&payload))
-			if payload.Reply.ID != 99 || (r.URL.Path == "/sendPhoto" && payload.Photo != "https://invalid.test/a") {
-				t.Fatal(payload)
-			}
-			methods = append(methods, r.URL.Path)
-			return 200, `{"ok":true,"result":[]}`
+			t.Fatal("unexpected resend")
 		}
 		if r.URL.Path == "/deleteMessage" {
 			attached = false
@@ -149,17 +138,17 @@ func TestFavoriteNavigation(t *testing.T) {
 		must(t, json.NewDecoder(r.Body).Decode(&p))
 		keys = p.Markup.Keys
 		if r.URL.Path == "/editMessageMedia" {
-			if p.ID != 99 || p.Media.Type != "photo" || p.Media.Media != "https://invalid.test/a" || p.Media.Caption == "" || len(keys) == 0 {
+			if p.ID != 99 || p.Media.Type != "photo" || !strings.HasPrefix(p.Media.Media, "https://invalid.test/") || p.Media.Caption == "" || len(keys) == 0 {
 				t.Fatal(p)
 			}
-			methods = append(methods, r.URL.Path)
+			methods = append(methods, strings.TrimPrefix(p.Media.Media, "https://invalid.test/"))
 			attached = true
 		}
 		return 200, `{"ok":true,"result":{"message_id":99}}`
 	})}
 	for i := 1; i <= 11; i++ {
 		id := strconv.Itoa(i)
-		l := search.Listing{ID: id, Title: "物件" + id, Seen: 1}
+		l := search.Listing{ID: id, Title: "物件" + id, Seen: 1, Rent: 23000}
 		if i <= 2 {
 			l.Photos = []string{"https://invalid.test/a", "https://invalid.test/b"}[:i]
 		}
@@ -193,27 +182,37 @@ func TestFavoriteNavigation(t *testing.T) {
 	if find("回上一頁") != "" || find("🖼 查看圖片（1）") != "" {
 		t.Fatal("ordinary notifications must not link to favorites")
 	}
+	text, buttons := a.favorites(0)
+	if len(buttons[0]) != 5 || strings.Count(text, "\n") != 5 || !strings.Contains(text, "1｜$23,000 · 物件11") {
+		t.Fatal(text, buttons)
+	}
 	click("favorites:0")
-	click(find("物件3"))
+	click(find("下一頁"))
+	click(find("4"))
 	if strings.Contains(encode(keys), "查看圖片") {
 		t.Fatal(keys)
 	}
 	click(find("回上一頁"))
-	click(find("物件2"))
-	if strings.Join(methods, ",") != "/editMessageMedia" {
+	click(find("5"))
+	if strings.Join(methods, ",") != "a" {
 		t.Fatal(methods)
 	}
 	click(find("🖼 查看圖片（2）"))
-	click("favorites:10")
-	for _, key := range []string{"物件1", "完整", "查看價格紀錄", "返回物件"} {
+	click(find("下一張"))
+	click(find("返回物件"))
+	click(find("回上一頁"))
+	click(find("下一頁"))
+	for _, key := range []string{"1", "完整", "查看價格紀錄", "返回物件"} {
 		data := find(key)
 		if data == "" {
 			t.Fatal("missing button", key)
 		}
 		click(data)
 	}
-	click(find("🖼 查看圖片（1）"))
-	if strings.Join(methods, ",") != "/editMessageMedia,/sendMediaGroup,/editMessageMedia,/sendPhoto" {
+	if find("🖼 查看圖片（1）") != "" {
+		t.Fatal(keys)
+	}
+	if strings.Join(methods, ",") != "a,b,a,a" {
 		t.Fatal(methods)
 	}
 	if find("回上一頁") != "favorites:10" {
@@ -253,7 +252,7 @@ func TestRulesQuote(t *testing.T) {
 				} `json:"reply_markup"`
 			}
 			must(t, json.NewDecoder(r.Body).Decode(&p))
-			if r.URL.Path != "/editMessageText" || len(p.Entities) != 1 || p.Entities[0].Type != "blockquote" || p.Entities[0].Offset != 0 || p.Entities[0].Length != len(utf16.Encode([]rune(p.Text))) {
+			if r.URL.Path != "/editMessageText" || len(p.Entities) != 1 || p.Entities[0].Type != "expandable_blockquote" || p.Entities[0].Offset != 0 || p.Entities[0].Length != len(utf16.Encode([]rune(p.Text))) {
 				t.Fatal("expected a native quote covering all text")
 			}
 			if !strings.Contains(encode(p.Markup.Keys), `"callback_data":"menu"`) {
@@ -323,5 +322,53 @@ filters:
 	}
 	if _, err := search.Parse([]byte(strings.Replace(raw, "合租", "'   '", 1))); err == nil {
 		t.Fatal("accepted blank name")
+	}
+}
+
+func TestFavoritePhotoOrigin(t *testing.T) {
+	a := setup(t)
+	const chat int64 = -1001234567890
+	l := search.Listing{ID: "32", Title: "test", Seen: 1, Photos: []string{"a", "b"}}
+	must(t, store.Save(a.db, l, ""))
+	_, err := a.db.Exec("INSERT INTO notifications(listing_id,status,chat_id,message_id) VALUES('32','sent',?,99)", chat)
+	must(t, err)
+	for _, tc := range []struct {
+		chat int64
+		want string
+	}{{chat, "https://t.me/c/1234567890/99"}, {chat - 1, ""}, {17, ""}, {-22, ""}} {
+		row := a.favoritePhotos(tc.chat, l)
+		url, _ := row[0]["url"].(string)
+		if url != tc.want || row[len(row)-1]["callback_data"] != "photos:32" {
+			t.Fatal(row)
+		}
+	}
+	_, err = a.db.Exec("INSERT INTO album_links VALUES('32',101)")
+	must(t, err)
+	if row := a.favoritePhotos(chat, l); row[0]["url"] != "https://t.me/c/1234567890/101" {
+		t.Fatal(row)
+	}
+}
+
+func TestPublicID(t *testing.T) {
+	a := setup(t)
+	var replies int
+	a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
+		var p struct{ Text string }
+		must(t, json.NewDecoder(r.Body).Decode(&p))
+		if p.Text != "使用者：42\n聊天室：-22" {
+			t.Fatal(p)
+		}
+		replies++
+		return 200, `{"ok":true,"result":{"message_id":1}}`
+	})}
+	var u telegram.Update
+	u.Message.From.ID = 42
+	u.Message.Chat.ID = -22
+	for _, cmd := range []string{"/id", "/id@ExampleBot", "/config", "/favorite", "/info"} {
+		u.Message.Text = cmd
+		a.handle(t.Context(), u)
+	}
+	if replies != 2 {
+		t.Fatal(replies)
 	}
 }

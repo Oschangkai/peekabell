@@ -160,10 +160,13 @@ func GetRentHistory(db *sql.DB, id string, offset, limit int) ([]RentChange, err
 	return entries, rows.Err()
 }
 
-type Favorite struct{ ID, Title string }
+type Favorite struct {
+	ID, Title string
+	Rent      int
+}
 
 func GetFavorites(db *sql.DB, offset, limit int) ([]Favorite, error) {
-	rows, err := db.Query("SELECT id,title FROM listings JOIN favorites ON id=listing_id ORDER BY added_at DESC,id LIMIT ? OFFSET ?", limit, offset)
+	rows, err := db.Query("SELECT id,title,coalesce(rent,0) FROM listings JOIN favorites ON id=listing_id ORDER BY added_at DESC,id LIMIT ? OFFSET ?", limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +174,7 @@ func GetFavorites(db *sql.DB, offset, limit int) ([]Favorite, error) {
 	var entries []Favorite
 	for rows.Next() {
 		var item Favorite
-		if err := rows.Scan(&item.ID, &item.Title); err != nil {
+		if err := rows.Scan(&item.ID, &item.Title, &item.Rent); err != nil {
 			return nil, err
 		}
 		entries = append(entries, item)

@@ -161,7 +161,7 @@ func (a *app) deliverPhotos(ctx context.Context, id string, parts []store.PhotoP
 			text, k := a.card(l, a.cfg.Load().Telegram.Format)
 			err = a.bot.EditCover(ctx, chat, mid, p.Photos[0], text, k)
 		} else {
-			err = a.bot.SendPhotos(ctx, chat, mid, p.Photos)
+			p.MessageID, err = a.bot.SendAlbum(ctx, chat, mid, p.Photos)
 		}
 		if ctx.Err() != nil && err != nil {
 			return ctx.Err()

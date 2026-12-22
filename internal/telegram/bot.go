@@ -113,28 +113,20 @@ func (b Bot) Message(ctx context.Context, chat, id int64, photo, text string, k 
 	return res.ID, err
 }
 
-func (b Bot) SendPhotos(ctx context.Context, chat, mid int64, photos []string) error {
-	reply := Fields{"message_id": mid, "allow_sending_without_reply": true}
-	if len(photos) == 1 {
-		return b.Call(ctx, "sendPhoto", Fields{"chat_id": chat, "photo": photos[0], "reply_parameters": reply}, nil)
+// SendAlbum sends one durable queue part. Splitting and retries belong to the queue.
+func (b Bot) SendAlbum(ctx context.Context, chat, mid int64, photos []string) (int64, error) {
+	media := make([]Fields, 0, len(photos))
+	for _, photo := range photos {
+		media = append(media, Fields{"type": "photo", "media": photo})
 	}
-	for len(photos) > 0 {
-		size := AlbumSize(len(photos))
-		media := make([]Fields, 0, size)
-		for _, photo := range photos[:size] {
-			media = append(media, Fields{"type": "photo", "media": photo})
-		}
-		if err := b.Call(ctx, "sendMediaGroup", Fields{"chat_id": chat, "media": media, "reply_parameters": reply}, nil); err != nil {
-			return err
-		}
-		photos = photos[size:]
-		if len(photos) > 0 {
-			if err := Wait(ctx, time.Second); err != nil {
-				return err
-			}
-		}
+	var messages []struct {
+		ID int64 `json:"message_id"`
 	}
-	return nil
+	err := b.Call(ctx, "sendMediaGroup", Fields{"chat_id": chat, "media": media, "reply_parameters": Fields{"message_id": mid, "allow_sending_without_reply": true}}, &messages)
+	if err != nil || len(messages) == 0 {
+		return 0, err
+	}
+	return messages[0].ID, nil
 }
 
 func AlbumSize(n int) int {
