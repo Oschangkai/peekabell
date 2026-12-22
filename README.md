@@ -28,6 +28,8 @@ Edit `data/config.yaml`. The [example](config.example.yaml) searches for three-b
 
 Each search can have an optional `name`, such as `name: 板橋三房`. Telegram shows it next to the filters that matched. A listing that matches several searches gets one notification with a line for each search name.
 
+Set `merge_search: true` on a search to combine overlapping rent, area and floor ranges and the room and bathroom options across its filters. Other request parameters must match. Local checks retain the original rules. Wider queries may need more pages or admit extra listings with missing details. The default is `false`. Compare both plans offline before enabling it.
+
 Set `strict_search: true` on an individual search to send supported required amenities, features, included fees, building types, tenant notices, and finishes to Nest. This defaults to `false`. Nest may omit listings with missing information. Peekabell checks returned listings locally in both modes. Different filter combinations can produce more list queries.
 
 The first complete scrape of a new database sends all matches by default. Set `notify_on_first_scan: false` beforehand to remember those matches without sending alerts. This applies even if you trigger the first scrape manually. Restarting the service keeps the same history.

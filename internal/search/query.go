@@ -43,7 +43,7 @@ func (b Branch) addStrictOptions(q url.Values) {
 	}
 }
 
-func (b Branch) queries(strict bool) ([]string, error) {
+func (b Branch) queries(strict bool) ([]query, error) {
 	q := url.Values{}
 	var price, ping, floor, rooms, baths Bounds
 	var loc location
@@ -115,24 +115,9 @@ func (b Branch) queries(strict bool) ([]string, error) {
 	if !price.valid() || !ping.valid() || !floor.valid() || !rooms.valid() || !baths.valid() {
 		return nil, errors.New("範圍沒有交集")
 	}
-	number := func(n *int) string {
-		if n == nil {
-			return ""
-		}
-		return strconv.Itoa(*n)
-	}
-	for k, v := range map[string]Bounds{"rentprice": price, "area": ping, "floor": floor} {
-		if v != (Bounds{}) {
-			sep := ","
-			if k == "floor" {
-				sep = "_"
-			}
-			q.Set(k, number(v.Min)+sep+number(v.Max))
-		}
-	}
-	for k, v := range map[string]Bounds{"multiRoom": rooms, "multiToilet": baths} {
+	options := func(v Bounds, bathroom bool) []string {
 		if v == (Bounds{}) {
-			continue
+			return nil
 		}
 		var ids []string
 		for i := 1; i <= 4; i++ {
@@ -140,15 +125,14 @@ func (b Branch) queries(strict bool) ([]string, error) {
 				continue
 			}
 			id := strconv.Itoa(i)
-			if k == "multiToilet" && i == 4 {
+			if bathroom && i == 4 {
 				id = "4_"
 			}
 			ids = append(ids, id)
 		}
-		if len(ids) > 0 {
-			q.Set(k, strings.Join(ids, ","))
-		}
+		return ids
 	}
+	request := query{price: price, area: ping, floor: floor, rooms: options(rooms, false), baths: options(baths, true), branches: []Branch{b}}
 	if strict {
 		b.addStrictOptions(q)
 	}
@@ -187,10 +171,11 @@ func (b Branch) queries(strict bool) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		var result []string
+		var result []query
 		for part := range slices.Chunk(ids, size) {
 			q.Set(key, strings.Join(part, ","))
-			result = append(result, q.Encode())
+			request.fixed = maps.Clone(q)
+			result = append(result, request)
 		}
 		return result, nil
 	case loc.School != "":
@@ -223,7 +208,8 @@ func (b Branch) queries(strict bool) ([]string, error) {
 			q.Set("mrtcoods", strings.Join(ids, ","))
 		}
 	}
-	return []string{q.Encode()}, nil
+	request.fixed = q
+	return []query{request}, nil
 }
 
 func (c *Config) compileQueries() error {
@@ -235,6 +221,7 @@ func (c *Config) compileQueries() error {
 		if err := s.Condition.validate(); err != nil {
 			return fmt.Errorf("search[%d]: %w", i, err)
 		}
+		var queries []query
 		for j := 0; j < max(1, len(s.Filters.Any)); j++ {
 			b := Branch{SearchIndex: i, Search: name, Names: slices.Clone(s.Filters.All), Rules: []Condition{s.Condition}}
 			if len(s.Filters.Any) > 0 {
@@ -251,9 +238,14 @@ func (c *Config) compileQueries() error {
 			if e != nil {
 				return fmt.Errorf("search[%d] %v: %w", i, b.Names, e)
 			}
-			for _, q := range qs {
-				c.Plans[q] = append(c.Plans[q], b)
-			}
+			queries = append(queries, qs...)
+		}
+		if s.MergeSearch {
+			queries = mergeQueries(queries)
+		}
+		for _, q := range queries {
+			key := q.encode()
+			c.Plans[key] = append(c.Plans[key], q.branches...)
 		}
 	}
 	return nil

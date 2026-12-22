@@ -10,6 +10,7 @@ telegram:
 search:
   - region: 新北市
     # name: 板橋三房
+    # merge_search: true  # Combine overlapping filter queries within this search.
     # strict_search: true  # May omit listings with missing details.
     location:
       sections: [板橋區]

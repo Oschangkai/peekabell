@@ -160,7 +160,11 @@ func (c *Config) planLabel(b Branch) string {
 	if len(b.Names) > 0 {
 		name += " ／ " + strings.Join(b.Names, " ＋ ")
 	}
-	return fmt.Sprintf("%s（strict_search=%t）", name, c.Search[b.SearchIndex].StrictSearch)
+	s := c.Search[b.SearchIndex]
+	if s.MergeSearch {
+		return fmt.Sprintf("%s（strict_search=%t，merge_search=true）", name, s.StrictSearch)
+	}
+	return fmt.Sprintf("%s（strict_search=%t）", name, s.StrictSearch)
 }
 
 func Plan(c *Config) string {
@@ -175,10 +179,18 @@ func Plan(c *Config) string {
 		heading := c.planLabel(branches[0])
 		if len(branches) > 1 {
 			heading = fmt.Sprintf("%d 組方案共用", len(branches))
+			b := branches[0]
+			if c.Search[b.SearchIndex].MergeSearch && !slices.ContainsFunc(branches, func(other Branch) bool { return other.SearchIndex != b.SearchIndex }) {
+				b.Names = nil
+				heading = c.planLabel(b)
+			}
 		}
 		fmt.Fprintf(&out, "\n查詢 %d/%d｜%s\n", i+1, len(c.Plans), heading)
 		fmt.Fprintf(&out, "搜尋：%s\n", strings.Join(searchTerms(query, branches[0]), "｜"))
 		fmt.Fprintf(&out, "參數：%s&firstRow=0\n", query)
+		if len(branches) > 1 && c.Search[branches[0].SearchIndex].MergeSearch {
+			fmt.Fprintf(&out, "合併：%d 組方案\n", len(branches))
+		}
 		for _, b := range branches {
 			label := ""
 			if len(branches) > 1 {

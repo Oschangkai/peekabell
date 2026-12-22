@@ -82,6 +82,7 @@ func (r *refs) UnmarshalYAML(n *yaml.Node) error {
 }
 
 type Search struct {
+	MergeSearch  bool `yaml:"merge_search"`
 	StrictSearch bool `yaml:"strict_search"`
 	Name         string
 	Condition    Condition `yaml:",inline"`
