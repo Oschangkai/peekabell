@@ -13,6 +13,7 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/search"
 	"github.com/Oschangkai/peekabell/internal/store"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 func TestTelegramCode(t *testing.T) {
@@ -29,7 +30,7 @@ func TestTelegramCode(t *testing.T) {
 		{"0 9 * * *", "已設定排程為：0 9 * * *", []string{"0 9 * * *"}},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			var u update
+			var u telegram.Update
 			u.Message.From.ID = 17
 			u.Message.Chat.ID = -1001234567890
 			u.Message.Chat.Title = "🏠 <家> & 17"
@@ -46,7 +47,7 @@ func TestTelegramCode(t *testing.T) {
 				defer func() { a.admins = map[int64]bool{17: true} }()
 			}
 			var replies int
-			a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+			a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 				if r.URL.Path == "/answerCallbackQuery" {
 					return 200, `{"ok":true,"result":true}`
 				}
@@ -113,10 +114,10 @@ func TestPriceHistoryFormat(t *testing.T) {
 
 func TestFavoriteNavigation(t *testing.T) {
 	a := setup(t)
-	var keys keyboard
+	var keys telegram.Keyboard
 	var methods []string
 	attached := false
-	a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+	a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 		if r.URL.Path == "/answerCallbackQuery" {
 			return 200, `{"ok":true,"result":true}`
 		}
@@ -142,7 +143,7 @@ func TestFavoriteNavigation(t *testing.T) {
 			Media  struct{ Type, Media, Caption string }
 			ID     int64 `json:"message_id"`
 			Markup struct {
-				Keys keyboard `json:"inline_keyboard"`
+				Keys telegram.Keyboard `json:"inline_keyboard"`
 			} `json:"reply_markup"`
 		}
 		must(t, json.NewDecoder(r.Body).Decode(&p))
@@ -167,7 +168,7 @@ func TestFavoriteNavigation(t *testing.T) {
 		must(t, e)
 	}
 	click := func(data string) {
-		var u update
+		var u telegram.Update
 		u.Callback.ID = "cb"
 		u.Callback.From.ID = 17
 		u.Callback.Data = data
@@ -230,14 +231,14 @@ func TestRulesQuote(t *testing.T) {
 		cfg, err := search.Parse([]byte(raw))
 		must(t, err)
 		a.cfg.Store(cfg)
-		var u update
+		var u telegram.Update
 		u.Callback.ID = "cb"
 		u.Callback.Message.ID = 23
 		u.Callback.Message.Chat.ID = -22
 		u.Callback.From.ID = 17
 		next := "rules"
 		var pages []string
-		a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+		a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 			if r.URL.Path == "/answerCallbackQuery" {
 				return 200, `{"ok":true,"result":true}`
 			}
@@ -248,7 +249,7 @@ func TestRulesQuote(t *testing.T) {
 					Offset, Length int
 				}
 				Markup struct {
-					Keys keyboard `json:"inline_keyboard"`
+					Keys telegram.Keyboard `json:"inline_keyboard"`
 				} `json:"reply_markup"`
 			}
 			must(t, json.NewDecoder(r.Body).Decode(&p))
@@ -317,7 +318,7 @@ filters:
 			t.Fatal(text)
 		}
 	}
-	if matchHeading(search.Matches{"合租": {}}) != "找到 合租 符合條件的結果" {
+	if telegram.MatchHeading(search.Matches{"合租": {}}) != "找到 合租 符合條件的結果" {
 		t.Fatal("missing unfiltered name")
 	}
 	if _, err := search.Parse([]byte(strings.Replace(raw, "合租", "'   '", 1))); err == nil {

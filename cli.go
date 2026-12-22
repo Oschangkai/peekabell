@@ -16,6 +16,7 @@ import (
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 	"github.com/Oschangkai/peekabell/internal/store"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 func secret(key string) (string, error) {
@@ -74,7 +75,7 @@ func execute(ctx context.Context, args []string) error {
 		if token == "" {
 			return errors.New("請設定 TELEGRAM_BOT_TOKEN 或 TELEGRAM_BOT_TOKEN_FILE")
 		}
-		a.bot = bot{"https://api.telegram.org/bot" + token + "/", &http.Client{Timeout: 40 * time.Second}}
+		a.bot = telegram.Bot{URL: "https://api.telegram.org/bot" + token + "/", HTTP: &http.Client{Timeout: 40 * time.Second}}
 		if strings.HasSuffix(mode, "id-only") {
 			telegramLog.info("id_only", "僅啟用 /id")
 			return a.serve(ctx)

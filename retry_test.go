@@ -11,6 +11,7 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/search"
 	"github.com/Oschangkai/peekabell/internal/store"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 func enqueuePhotos(t *testing.T, a *app, id string, n int) search.Listing {
@@ -31,7 +32,7 @@ func TestPhotoRetry(t *testing.T) {
 				a := setup(t)
 				l := enqueuePhotos(t, a, "7", n)
 				var main, edit, groups int
-				a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+				a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 					var p struct {
 						Chat  int64 `json:"chat_id"`
 						ID    int64 `json:"message_id"`
@@ -110,7 +111,7 @@ func TestNotificationBackoff(t *testing.T) {
 		enqueuePhotos(t, a, "7", 2)
 		enqueuePhotos(t, a, "8", 0)
 		var main, groups int
-		a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+		a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 			switch r.URL.Path {
 			case "/sendMessage":
 				main++

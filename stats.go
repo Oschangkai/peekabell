@@ -1,8 +1,9 @@
 package main
 
-import "github.com/Oschangkai/peekabell/internal/store"
 import (
 	"time"
+
+	"github.com/Oschangkai/peekabell/internal/store"
 )
 
 type stats struct {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Oschangkai/peekabell/internal/store"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 func (a *app) deliver(ctx context.Context, id string) error {
@@ -34,7 +35,7 @@ func (a *app) deliver(ctx context.Context, id string) error {
 	var photos []string
 	if err == nil {
 		text, k := a.card(l, c.Telegram.Format)
-		mid, photos, err = a.bot.postCard(ctx, c.Telegram.Chat, l.Photos, text, k)
+		mid, photos, err = a.bot.PostCard(ctx, c.Telegram.Chat, l.Photos, text, k)
 	}
 	if err != nil {
 		delay := retryDelay(attempts)
@@ -47,7 +48,7 @@ func (a *app) deliver(ctx context.Context, id string) error {
 	}
 	var batches [][]string
 	for rest := photos; len(rest) > 0; {
-		size := albumSize(len(rest))
+		size := telegram.AlbumSize(len(rest))
 		batches = append(batches, rest[:size])
 		rest = rest[size:]
 	}
@@ -75,10 +76,10 @@ func (a *app) deliver(ctx context.Context, id string) error {
 		}
 	}
 	if l.Lat != 0 && l.Lng != 0 {
-		if wait(ctx, time.Second) != nil {
+		if telegram.Wait(ctx, time.Second) != nil {
 			return nil
 		}
-		if e := a.bot.call(ctx, "sendLocation", fields{"chat_id": c.Telegram.Chat, "latitude": l.Lat, "longitude": l.Lng}, nil); e != nil {
+		if e := a.bot.Call(ctx, "sendLocation", telegram.Fields{"chat_id": c.Telegram.Chat, "latitude": l.Lat, "longitude": l.Lng}, nil); e != nil {
 			a.pauseOnLimit(e)
 			notifyLog.warn("location_failed", "座標傳送失敗", "run", run, "listing", id, "error", e)
 		}
@@ -119,7 +120,7 @@ func (a *app) drain(ctx context.Context) error {
 			if err := a.deliver(ctx, <-jobs); err != nil {
 				return err
 			}
-			if err := wait(ctx, time.Second); err != nil {
+			if err := telegram.Wait(ctx, time.Second); err != nil {
 				return err
 			}
 		}
@@ -131,7 +132,7 @@ func retryDelay(attempt int) time.Duration {
 }
 
 func (a *app) pauseOnLimit(err error) time.Duration {
-	api, ok := err.(apiError)
+	api, ok := err.(telegram.APIError)
 	if !ok || (api.Code != 429 && api.Retry <= 0) {
 		return 0
 	}
@@ -148,7 +149,7 @@ func (a *app) pauseOnLimit(err error) time.Duration {
 
 func (a *app) deliverPhotos(ctx context.Context, id string, parts []store.PhotoPart, chat, mid int64) error {
 	for _, p := range parts {
-		if err := wait(ctx, time.Second); err != nil {
+		if err := telegram.Wait(ctx, time.Second); err != nil {
 			return err
 		}
 		var err error
@@ -158,9 +159,9 @@ func (a *app) deliverPhotos(ctx context.Context, id string, parts []store.PhotoP
 				return e
 			}
 			text, k := a.card(l, a.cfg.Load().Telegram.Format)
-			err = a.bot.editCover(ctx, chat, mid, p.Photos[0], text, k)
+			err = a.bot.EditCover(ctx, chat, mid, p.Photos[0], text, k)
 		} else {
-			err = a.bot.sendPhotos(ctx, chat, mid, p.Photos)
+			err = a.bot.SendPhotos(ctx, chat, mid, p.Photos)
 		}
 		if ctx.Err() != nil && err != nil {
 			return ctx.Err()

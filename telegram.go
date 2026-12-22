@@ -11,33 +11,8 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/search"
 	"github.com/Oschangkai/peekabell/internal/store"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
-
-type user struct {
-	ID    int64
-	First string `json:"first_name"`
-}
-
-type message struct {
-	ID   int64 `json:"message_id"`
-	From user
-	Chat struct {
-		ID    int64
-		Title string
-	}
-	Text  string
-	Photo []any
-}
-
-type update struct {
-	ID       int64 `json:"update_id"`
-	Message  message
-	Callback struct {
-		ID, Data string
-		From     user
-		Message  message
-	} `json:"callback_query"`
-}
 
 type botCommand struct {
 	Command     string `json:"command"`
@@ -66,8 +41,8 @@ func (a *app) commands() []botCommand {
 func (a *app) registerCommands(ctx context.Context) {
 	cmds := a.commands()
 	for _, scope := range []string{"default", "all_group_chats"} {
-		p := fields{"scope": fields{"type": scope}, "commands": cmds}
-		if err := a.bot.call(ctx, "setMyCommands", p, nil); err != nil {
+		p := telegram.Fields{"scope": telegram.Fields{"type": scope}, "commands": cmds}
+		if err := a.bot.Call(ctx, "setMyCommands", p, nil); err != nil {
 			telegramLog.warn("registration_failed", "Telegram 指令註冊失敗", "scope", scope, "error", err)
 		} else {
 			telegramLog.info("registered", "Telegram 指令已註冊", "scope", scope, "count", len(cmds))
@@ -83,54 +58,26 @@ func (a *app) help() string {
 	return strings.Join(lines, "\n")
 }
 
-func (a *app) poll(ctx context.Context, ch chan<- update) {
-	var offset int64
-	for ctx.Err() == nil {
-		var updates []update
-		err := a.bot.call(ctx, "getUpdates", fields{"offset": offset, "timeout": 25, "allowed_updates": []string{"message", "callback_query"}}, &updates)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			telegramLog.warn("poll_failed", "Telegram 接收失敗", "error", err)
-			pause := 10 * time.Second
-			if api, ok := err.(apiError); ok {
-				pause = max(pause, time.Duration(api.Retry)*time.Second)
-			}
-			wait(ctx, pause)
-			continue
-		}
-		for _, u := range updates {
-			select {
-			case ch <- u:
-				offset = u.ID + 1
-			case <-ctx.Done():
-				return
-			}
-		}
-	}
-}
-
 var labels = map[string]string{"compact": "精簡", "default": "預設", "full": "完整"}
 
-func formatButtons(prefix string) []fields {
-	var row []fields
+func formatButtons(prefix string) []telegram.Fields {
+	var row []telegram.Fields
 	for _, s := range search.Formats {
-		row = append(row, button(labels[s], prefix+s))
+		row = append(row, telegram.Button(labels[s], prefix+s))
 	}
 	return row
 }
 
-func (a *app) card(l search.Listing, format string) (string, keyboard) {
+func (a *app) card(l search.Listing, format string) (string, telegram.Keyboard) {
 	fav, names, err := store.ListingState(a.db, l.ID)
 	if err != nil {
 		dbLog.warn("listing_state_failed", "讀取物件狀態失敗", "error", err)
 	}
-	star := button("加為最愛", "add:"+l.ID)
+	star := telegram.Button("加為最愛", "add:"+l.ID)
 	if fav {
-		star = button("移除最愛", "remove:"+l.ID)
+		star = telegram.Button("移除最愛", "remove:"+l.ID)
 	}
-	return listingText(l, format, names), keyboard{formatButtons("view:" + l.ID + ":"), {star, button("查看價格紀錄", "price:"+l.ID)}}
+	return telegram.ListingText(l, format, names), telegram.Keyboard{formatButtons("view:" + l.ID + ":"), {star, telegram.Button("查看價格紀錄", "price:"+l.ID)}}
 }
 
 func (a *app) info(c *search.Config) string {
@@ -150,55 +97,55 @@ func (a *app) info(c *search.Config) string {
 	return fmt.Sprintf("運作 %s · %s %s · %s\n%s\n\n本次排程 %s\n今日累計 %s\n啟動後累計 %s\n歷史總計 %s", time.Since(a.start).Round(time.Second), c.Schedule, c.Timezone, labels[c.Telegram.Format], status, s.last, s.day, s.total, s.all)
 }
 
-func (a *app) history(id string, zone *time.Location, offset int) (string, keyboard) {
+func (a *app) history(id string, zone *time.Location, offset int) (string, telegram.Keyboard) {
 	entries, err := store.GetRentHistory(a.db, id, offset, 21)
 	if err != nil {
 		return "讀取失敗", nil
 	}
 
 	lines := []string{}
-	k := keyboard{}
+	k := telegram.Keyboard{}
 	for _, entry := range entries {
 		if len(lines) == 20 {
-			k = append(k, []fields{button("較早", fmt.Sprintf("price:%s:%d", id, offset+20))})
+			k = append(k, []telegram.Fields{telegram.Button("較早", fmt.Sprintf("price:%s:%d", id, offset+20))})
 			break
 		}
 		diff := entry.Diff
 		s := "首次記錄"
 		if diff != nil {
 			if *diff < 0 {
-				s = "−" + money(-*diff)
+				s = "−" + telegram.Money(-*diff)
 			} else {
-				s = "+" + money(*diff)
+				s = "+" + telegram.Money(*diff)
 			}
 		}
-		lines = append(lines, fmt.Sprintf("%s  %s（%s）", entry.At.In(zone).Format("01/02 15:04"), money(entry.Rent), s))
+		lines = append(lines, fmt.Sprintf("%s  %s（%s）", entry.At.In(zone).Format("01/02 15:04"), telegram.Money(entry.Rent), s))
 	}
 	if offset > 0 {
-		k = append(k, []fields{button("較新", fmt.Sprintf("price:%s:%d", id, offset-20))})
+		k = append(k, []telegram.Fields{telegram.Button("較新", fmt.Sprintf("price:%s:%d", id, offset-20))})
 	}
 	if len(lines) == 0 {
 		lines = append(lines, "尚無價格紀錄")
 	}
-	return "租金紀錄（元／月）\n" + strings.Join(lines, "\n"), append(k, []fields{button("返回物件", "view:"+id)})
+	return "租金紀錄（元／月）\n" + strings.Join(lines, "\n"), append(k, []telegram.Fields{telegram.Button("返回物件", "view:"+id)})
 }
 
-func (a *app) favorites(offset int) (string, keyboard) {
+func (a *app) favorites(offset int) (string, telegram.Keyboard) {
 	entries, err := store.GetFavorites(a.db, offset, 11)
 	if err != nil {
 		return "讀取失敗", nil
 	}
 
-	k := keyboard{}
+	k := telegram.Keyboard{}
 	for _, entry := range entries {
 		if len(k) == 10 {
-			k = append(k, []fields{button("下一頁", fmt.Sprintf("favorites:%d", offset+10))})
+			k = append(k, []telegram.Fields{telegram.Button("下一頁", fmt.Sprintf("favorites:%d", offset+10))})
 			break
 		}
-		k = append(k, []fields{button(clip(search.First(entry.Title, entry.ID), 36), fmt.Sprintf("fav:%d:view:%s", offset, entry.ID))})
+		k = append(k, []telegram.Fields{telegram.Button(telegram.Clip(search.First(entry.Title, entry.ID), 36), fmt.Sprintf("fav:%d:view:%s", offset, entry.ID))})
 	}
 	if offset > 0 {
-		k = append(k, []fields{button("上一頁", fmt.Sprintf("favorites:%d", offset-10))})
+		k = append(k, []telegram.Fields{telegram.Button("上一頁", fmt.Sprintf("favorites:%d", offset-10))})
 	}
 	if len(k) == 0 {
 		return "尚無最愛物件", nil
@@ -206,7 +153,7 @@ func (a *app) favorites(offset int) (string, keyboard) {
 	return "最愛物件", k
 }
 
-func (a *app) handle(ctx context.Context, u update) {
+func (a *app) handle(ctx context.Context, u telegram.Update) {
 	m := u.Message
 	from := m.From
 	cb := u.Callback
@@ -225,12 +172,12 @@ func (a *app) handle(ctx context.Context, u update) {
 		if len(m.Photo) > 0 {
 			photo = "attached"
 		}
-		p := fields{"callback_query_id": cb.ID}
+		p := telegram.Fields{"callback_query_id": cb.ID}
 		if !a.admins[from.ID] {
 			p["text"] = "🔐 沒有權限"
 			p["show_alert"] = true
 		}
-		a.bot.call(ctx, "answerCallbackQuery", p, nil)
+		a.bot.Call(ctx, "answerCallbackQuery", p, nil)
 	}
 	chat := m.Chat.ID
 	if chat == 0 || from.ID == 0 {
@@ -245,7 +192,7 @@ func (a *app) handle(ctx context.Context, u update) {
 		}
 	}
 	var cover string
-	show := func(s string, k keyboard, entities ...fields) {
+	show := func(s string, k telegram.Keyboard, entities ...telegram.Fields) {
 		if favoritePage != "" {
 			for _, row := range k {
 				for _, b := range row {
@@ -253,28 +200,28 @@ func (a *app) handle(ctx context.Context, u update) {
 				}
 			}
 			if !strings.HasPrefix(cmd, "price:") {
-				k = append(k, []fields{button("回上一頁", "favorites:"+favoritePage)})
+				k = append(k, []telegram.Fields{telegram.Button("回上一頁", "favorites:"+favoritePage)})
 			}
 		}
 		if cover != "" {
-			err := a.bot.editCover(ctx, chat, id, cover, s, k)
+			err := a.bot.EditCover(ctx, chat, id, cover, s, k)
 			if err == nil {
 				return
 			}
 			telegramLog.warn("favorite_cover_failed", "無法顯示最愛封面", "error", err)
-			if api, ok := err.(apiError); !ok || api.Code != 400 {
+			if api, ok := err.(telegram.APIError); !ok || api.Code != 400 {
 				return
 			}
 		}
 		if id != 0 && k == nil {
-			k = keyboard{}
+			k = telegram.Keyboard{}
 		}
-		if _, e := a.bot.message(ctx, chat, id, photo, s, k, entities...); e != nil {
+		if _, e := a.bot.Message(ctx, chat, id, photo, s, k, entities...); e != nil {
 			telegramLog.warn("reply_failed", "無法回覆", "error", e)
 		}
 	}
-	showCode := func(k keyboard, parts ...string) {
-		text, entities := inlineCode(parts...)
+	showCode := func(k telegram.Keyboard, parts ...string) {
+		text, entities := telegram.InlineCode(parts...)
 		show(text, k, entities...)
 	}
 	if cb.ID == "" {
@@ -330,7 +277,7 @@ func (a *app) handle(ctx context.Context, u update) {
 	case "/ping":
 		show("pong", nil)
 	case "/bind":
-		showCode(keyboard{{button("✅", "bind"), button("❌", fmt.Sprintf("cancel:%d", m.ID))}}, "綁定 "+title+" ", fmt.Sprint(chat), " 為推播的目的地？")
+		showCode(telegram.Keyboard{{telegram.Button("✅", "bind"), telegram.Button("❌", fmt.Sprintf("cancel:%d", m.ID))}}, "綁定 "+title+" ", fmt.Sprint(chat), " 為推播的目的地？")
 	case "bind":
 		show("💾 儲存中...", nil)
 		if change("telegram.chat_id", chat) {
@@ -341,7 +288,7 @@ func (a *app) handle(ctx context.Context, u update) {
 		orig, _ := strconv.ParseInt(arg, 10, 64)
 		time.AfterFunc(30*time.Second, func() {
 			for _, mid := range []int64{id, orig} {
-				a.bot.call(ctx, "deleteMessage", fields{"chat_id": chat, "message_id": mid}, nil)
+				a.bot.Call(ctx, "deleteMessage", telegram.Fields{"chat_id": chat, "message_id": mid}, nil)
 			}
 		})
 	case "/explain":
@@ -362,13 +309,13 @@ func (a *app) handle(ctx context.Context, u update) {
 		show(a.info(c), nil)
 	case "/config", "/menu", "menu":
 		delete(a.waiting, from.ID)
-		show("請選擇要設定的項目", keyboard{{button("排程", "schedule"), button("查看條件", "rules"), button("回應格式", "format")}})
+		show("請選擇要設定的項目", telegram.Keyboard{{telegram.Button("排程", "schedule"), telegram.Button("查看條件", "rules"), telegram.Button("回應格式", "format")}})
 	case "schedule":
 		if a.waiting == nil {
 			a.waiting = make(map[int64]int64)
 		}
 		a.waiting[from.ID] = chat
-		showCode(keyboard{{button("返回", "menu")}}, "請輸入排程，可輸入 ", search.DefaultSchedule, " 恢復預設，或以 CRON 格式表達，格式可參考網站：https://crontab.cronhub.io/")
+		showCode(telegram.Keyboard{{telegram.Button("返回", "menu")}}, "請輸入排程，可輸入 ", search.DefaultSchedule, " 恢復預設，或以 CRON 格式表達，格式可參考網站：https://crontab.cronhub.io/")
 	case "rules":
 		var doc yaml.Node
 		if yaml.Unmarshal(c.Raw, &doc) != nil {
@@ -380,14 +327,14 @@ func (a *app) handle(ctx context.Context, u update) {
 			key := root.Content[i].Value
 			if key == "search" || key == "filters" {
 				s.WriteString(key + ":\n")
-				writeRules(&s, root.Content[i+1], "  ")
+				telegram.WriteRules(&s, root.Content[i+1], "  ")
 			}
 		}
 		page, _ := strconv.Atoi(arg)
-		text, k, quote := quotedRules(strings.TrimSpace(s.String()), page)
+		text, k, quote := telegram.QuotedRules(strings.TrimSpace(s.String()), page)
 		show(text, k, quote)
 	case "format":
-		show("請選擇要設定的回應格式", keyboard{{button("預設", "set:default"), button("精簡", "set:compact"), button("完整", "set:full")}})
+		show("請選擇要設定的回應格式", telegram.Keyboard{{telegram.Button("預設", "set:default"), telegram.Button("精簡", "set:compact"), telegram.Button("完整", "set:full")}})
 	case "set":
 		if change("telegram.format", arg) {
 			show("已設定回應格式為"+labels[arg], nil)
@@ -400,17 +347,17 @@ func (a *app) handle(ctx context.Context, u update) {
 		if c.Verbose {
 			state, toggle = toggle, state
 		}
-		show("開啟後，機器人工作結果會回傳到對話中，包含爬蟲的過程、過濾的結果、以及通知的結果。\n目前狀態："+state, keyboard{{button(toggle, "toggle")}})
+		show("開啟後，機器人工作結果會回傳到對話中，包含爬蟲的過程、過濾的結果、以及通知的結果。\n目前狀態："+state, telegram.Keyboard{{telegram.Button(toggle, "toggle")}})
 	case "/favorite", "favorites":
 		offset, _ := strconv.Atoi(arg)
 		text, k := a.favorites(offset)
 		if photo != "" {
 			// Telegram cannot turn a photo message back into a plain text menu.
-			if _, err := a.bot.message(ctx, chat, 0, "", text, k); err != nil {
+			if _, err := a.bot.Message(ctx, chat, 0, "", text, k); err != nil {
 				telegramLog.warn("reply_failed", "無法返回最愛清單", "error", err)
 				return
 			}
-			if err := a.bot.call(ctx, "deleteMessage", fields{"chat_id": chat, "message_id": id}, nil); err != nil {
+			if err := a.bot.Call(ctx, "deleteMessage", telegram.Fields{"chat_id": chat, "message_id": id}, nil); err != nil {
 				telegramLog.warn("cleanup_failed", "無法移除舊的最愛詳情", "error", err)
 			}
 			return
@@ -423,13 +370,13 @@ func (a *app) handle(ctx context.Context, u update) {
 		l, err := store.Load(a.db, arg)
 		msg := "目前沒有可查看的圖片。"
 		if err == nil && len(l.Photos) > 0 {
-			if err = a.bot.sendPhotos(ctx, chat, id, l.Photos); err == nil {
+			if err = a.bot.SendPhotos(ctx, chat, id, l.Photos); err == nil {
 				return
 			}
 			telegramLog.warn("favorite_photos_failed", "最愛圖片傳送失敗", "listing", arg, "error", err)
 			msg = "圖片未能全部送出，請稍後再試。"
 		}
-		a.bot.message(ctx, chat, 0, "", msg, nil)
+		a.bot.Message(ctx, chat, 0, "", msg, nil)
 	case "add", "remove", "view", "price":
 		lid, mode, _ := strings.Cut(arg, ":")
 		l, e := store.Load(a.db, lid)
@@ -454,7 +401,7 @@ func (a *app) handle(ctx context.Context, u update) {
 			if photo == "" {
 				cover = l.Photos[0]
 			}
-			k = append(k, []fields{button(fmt.Sprintf("🖼 查看圖片（%d）", len(l.Photos)), "photos:"+lid)})
+			k = append(k, []telegram.Fields{telegram.Button(fmt.Sprintf("🖼 查看圖片（%d）", len(l.Photos)), "photos:"+lid)})
 		}
 		show(text, k)
 	}
@@ -466,10 +413,10 @@ func (a *app) progressReporter(ctx context.Context, reply, msg int64) func(run, 
 		if ctx.Err() != nil || time.Now().Before(resume) {
 			return
 		}
-		id, err := a.bot.message(ctx, reply, msg, "", text, nil)
+		id, err := a.bot.Message(ctx, reply, msg, "", text, nil)
 		if err != nil {
 			telegramLog.warn("progress_failed", "無法更新進度", "run", run, "error", err)
-			if api, ok := err.(apiError); ok && api.Retry > 0 {
+			if api, ok := err.(telegram.APIError); ok && api.Retry > 0 {
 				resume = time.Now().Add(time.Duration(api.Retry) * time.Second)
 			}
 			return
@@ -488,7 +435,7 @@ func (a *app) defaultReport(ctx context.Context) func(run, text string) {
 
 func (a *app) alertAdmins(ctx context.Context, msg string) {
 	for id := range a.admins {
-		if _, e := a.bot.message(ctx, id, 0, "", msg, nil); e != nil {
+		if _, e := a.bot.Message(ctx, id, 0, "", msg, nil); e != nil {
 			telegramLog.warn("admin_alert_failed", "無法通知管理者", "error", e)
 		}
 	}
@@ -497,21 +444,21 @@ func (a *app) alertAdmins(ctx context.Context, msg string) {
 type scrapePrompt struct{ chat, id, expires int64 }
 
 // Only the Telegram adapter can turn a valid confirmation into an override.
-func (a *app) handleUpdate(ctx context.Context, u update, busy bool, pending *scrapePrompt) (scrapeOptions, bool) {
+func (a *app) handleUpdate(ctx context.Context, u telegram.Update, busy bool, pending *scrapePrompt) (scrapeOptions, bool) {
 	var reply, msg int64
 	cb := u.Callback
 	if cb.ID != "" && a.admins[cb.From.ID] && (cb.Data == "scrape_now" || cb.Data == "scrape_cancel") {
 		reply, msg = cb.Message.Chat.ID, cb.Message.ID
-		answer := fields{"callback_query_id": cb.ID}
+		answer := telegram.Fields{"callback_query_id": cb.ID}
 		if msg == 0 || msg != pending.id || reply != pending.chat || time.Now().UnixMilli() >= pending.expires {
 			answer["text"] = "確認已失效，請重新輸入 /scrape。"
-			a.bot.call(ctx, "answerCallbackQuery", answer, nil)
+			a.bot.Call(ctx, "answerCallbackQuery", answer, nil)
 			return scrapeOptions{}, false
 		}
 		pending.id = 0
-		a.bot.call(ctx, "answerCallbackQuery", answer, nil)
+		a.bot.Call(ctx, "answerCallbackQuery", answer, nil)
 		if cb.Data == "scrape_cancel" {
-			a.bot.message(ctx, reply, msg, "", "已取消本次爬取。", nil)
+			a.bot.Message(ctx, reply, msg, "", "已取消本次爬取。", nil)
 			return scrapeOptions{}, false
 		}
 		return scrapeOptions{manual: true, confirmed: true, report: a.progressReporter(ctx, reply, msg)}, true
@@ -528,7 +475,7 @@ func (a *app) handleUpdate(ctx context.Context, u update, busy bool, pending *sc
 		a.mu.Lock()
 		latest := a.progress
 		a.mu.Unlock()
-		a.bot.message(ctx, reply, 0, "", search.First(latest, "正在爬取，請稍候。"), nil)
+		a.bot.Message(ctx, reply, 0, "", search.First(latest, "正在爬取，請稍候。"), nil)
 		return scrapeOptions{}, false
 	}
 	c := a.cfg.Load()
@@ -536,13 +483,13 @@ func (a *app) handleUpdate(ctx context.Context, u update, busy bool, pending *sc
 		limit, err := a.source.Cooldown(time.Now())
 		if err != nil {
 			dbLog.warn("throttle_failed", "讀取冷卻時間失敗", "error", err)
-			a.bot.message(ctx, reply, 0, "", "無法讀取冷卻時間，請稍後再試。", nil)
+			a.bot.Message(ctx, reply, 0, "", "無法讀取冷卻時間，請稍後再試。", nil)
 			return scrapeOptions{}, false
 		}
 		if limit.CanConfirm {
 			until := time.UnixMilli(limit.Until).In(c.Zone).Format(time.DateTime)
-			keys := keyboard{{button("✅ 立即執行", "scrape_now"), button("❌ 取消", "scrape_cancel")}}
-			id, err := a.bot.message(ctx, reply, 0, "", "冷卻至 "+until+"，是否立即爬取？", keys)
+			keys := telegram.Keyboard{{telegram.Button("✅ 立即執行", "scrape_now"), telegram.Button("❌ 取消", "scrape_cancel")}}
+			id, err := a.bot.Message(ctx, reply, 0, "", "冷卻至 "+until+"，是否立即爬取？", keys)
 			if err != nil {
 				telegramLog.warn("confirm_failed", "無法送出爬取確認", "error", err)
 			} else {

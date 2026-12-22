@@ -12,16 +12,17 @@ import (
 	"time"
 
 	"github.com/Oschangkai/peekabell/internal/nest"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 func TestGroupCommands(t *testing.T) {
 	a := setup(t)
 	for _, text := range []string{"/explain@ExampleBot 123", "/explain", "/bind", "/ping", "/id", "/info", "/config", "/verbose", "/favorite", "/ping@ExampleBot", "/info@ExampleBot", "/start", "/menu", "/ai", "/crawl", "/pending", "/update_regions"} {
 		t.Run(text, func(t *testing.T) {
-			var u update
+			var u telegram.Update
 			must(t, json.Unmarshal([]byte(`{"update_id":44,"message":{"message_id":543,"from":{"id":17},"chat":{"id":-22,"type":"supergroup"},"text":"`+text+`"}}`), &u))
 			var calls int
-			a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+			a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 				calls++
 				var p struct {
 					Chat int64 `json:"chat_id"`
@@ -51,7 +52,7 @@ func TestCommandRegistration(t *testing.T) {
 		scopes := map[string][]string{}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+		a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 			if r.URL.Path == "/getUpdates" {
 				cancel()
 				return 200, `{"ok":true,"result":[]}`
@@ -111,18 +112,18 @@ func TestManualScrapeProgress(t *testing.T) {
 			}
 			offset, e := strconv.Atoi(r.URL.Query().Get("firstRow"))
 			must(t, e)
-			var items []fields
+			var items []telegram.Fields
 			for i := offset; i < min(offset+30, 190); i++ {
 				rent := 24000
 				if i == 189 {
 					rent = 10000
 				}
-				items = append(items, fields{"id": i + 1, "price": rent})
+				items = append(items, telegram.Fields{"id": i + 1, "price": rent})
 			}
-			return 200, encode(fields{"data": fields{"total": "190", "items": items}})
+			return 200, encode(telegram.Fields{"data": telegram.Fields{"total": "190", "items": items}})
 		})}
 		var replies []string
-		a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+		a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 			var p struct {
 				Chat    int64 `json:"chat_id"`
 				Message int64 `json:"message_id"`
@@ -183,7 +184,7 @@ func TestMultipleAdmins(t *testing.T) {
 	a.admins, err = parseAdmins("17, 18\n17")
 	must(t, err)
 	sent := map[int64]int{}
-	a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+	a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 		if r.URL.Path == "/answerCallbackQuery" {
 			return 200, `{"ok":true,"result":true}`
 		}
@@ -201,7 +202,7 @@ func TestMultipleAdmins(t *testing.T) {
 	if sent[17] != 1 || sent[18] != 1 || len(sent) != 2 {
 		t.Fatal(sent)
 	}
-	var u update
+	var u telegram.Update
 	u.Message.Chat.ID = -22
 	u.Message.Text = "/ping"
 	for _, id := range []int64{17, 18, 19} {
@@ -211,7 +212,7 @@ func TestMultipleAdmins(t *testing.T) {
 	if sent[-22] != 2 {
 		t.Fatal(sent)
 	}
-	var cb update
+	var cb telegram.Update
 	cb.Callback.ID = "1"
 	cb.Callback.Message.Chat.ID = -22
 	cb.Callback.Message.ID = 1

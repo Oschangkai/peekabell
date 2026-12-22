@@ -15,11 +15,12 @@ import (
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 	"github.com/Oschangkai/peekabell/internal/store"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 type app struct {
 	db     *sql.DB
-	bot    bot
+	bot    telegram.Bot
 	source nest.Client
 
 	cfg         atomic.Pointer[search.Config]

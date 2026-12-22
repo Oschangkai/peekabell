@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 func TestSecretFiles(t *testing.T) {
@@ -85,7 +85,7 @@ func TestScrapeTiming(t *testing.T) {
 				})}
 				incoming := make(chan string, 1)
 				var messages []string
-				a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+				a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 					if r.URL.Path != "/getUpdates" {
 						if r.URL.Path == "/sendMessage" || r.URL.Path == "/editMessageText" {
 							body, err := io.ReadAll(r.Body)
@@ -211,7 +211,7 @@ func TestScrapeOverride(t *testing.T) {
 	now := time.Now()
 	_, err := a.db.Exec("UPDATE throttle SET round_at=?", now.Add(time.Minute).UnixMilli())
 	must(t, err)
-	a.bot = bot{"https://invalid.test/", fake(func(*http.Request) (int, string) { return 200, `{"ok":true,"result":{"message_id":42}}` })}
+	a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(*http.Request) (int, string) { return 200, `{"ok":true,"result":{"message_id":42}}` })}
 	for _, opts := range []scrapeOptions{{manual: true}, {confirmed: true}, {manual: true, report: a.progressReporter(t.Context(), -22, 42)}} {
 		if err := a.runScrape(t.Context(), opts); err == nil || !strings.Contains(err.Error(), "冷卻中") || calls != 0 {
 			t.Fatal("unexpected override", err, calls)

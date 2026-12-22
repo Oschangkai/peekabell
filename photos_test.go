@@ -12,6 +12,7 @@ import (
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 	"github.com/Oschangkai/peekabell/internal/store"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 func TestDetailAlbum(t *testing.T) {
@@ -63,7 +64,7 @@ func TestPhotoGroups(t *testing.T) {
 				must(t, store.Save(a.db, l, ""))
 				must(t, store.Finish(a.db, a.cfg.Load(), "r", map[string]search.Matches{"7": {"": {"A"}}}))
 				var photos, methods []string
-				a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+				a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 					methods = append(methods, r.URL.Path)
 					var p struct {
 						Markup keyboardWrapper `json:"reply_markup"`
@@ -107,5 +108,5 @@ func TestPhotoGroups(t *testing.T) {
 }
 
 type keyboardWrapper struct {
-	Keys keyboard `json:"inline_keyboard"`
+	Keys telegram.Keyboard `json:"inline_keyboard"`
 }

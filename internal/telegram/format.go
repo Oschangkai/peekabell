@@ -1,4 +1,4 @@
-package main
+package telegram
 
 import (
 	"fmt"
@@ -15,13 +15,13 @@ import (
 
 // Alternate plain and inline-code parts. Telegram offsets count UTF-16
 // units, so an emoji in a chat title can advance the offset by two.
-func inlineCode(parts ...string) (string, []fields) {
-	var entities []fields
+func InlineCode(parts ...string) (string, []Fields) {
+	var entities []Fields
 	offset := 0
 	for i, part := range parts {
 		n := len(utf16.Encode([]rune(part)))
 		if i%2 == 1 && n > 0 {
-			entities = append(entities, fields{"type": "code", "offset": offset, "length": n})
+			entities = append(entities, Fields{"type": "code", "offset": offset, "length": n})
 		}
 		offset += n
 	}
@@ -30,7 +30,7 @@ func inlineCode(parts ...string) (string, []fields) {
 
 // Render decoded values so names retain their Unicode characters and
 // configuration comments stay private.
-func writeRules(out *strings.Builder, node *yaml.Node, indent string) {
+func WriteRules(out *strings.Builder, node *yaml.Node, indent string) {
 	if node.Kind == yaml.AliasNode {
 		out.WriteString("*" + node.Value + "\n")
 		return
@@ -52,13 +52,13 @@ func writeRules(out *strings.Builder, node *yaml.Node, indent string) {
 		} else {
 			out.WriteByte(' ')
 		}
-		writeRules(out, child, indent+"  ")
+		WriteRules(out, child, indent+"  ")
 	}
 }
 
 // Paginate before calculating the quote so Telegram never receives an
 // entity extending beyond the text it is attached to.
-func quotedRules(text string, page int) (string, keyboard, fields) {
+func QuotedRules(text string, page int) (string, Keyboard, Fields) {
 	if text == "" {
 		text = "尚無搜尋條件"
 	}
@@ -82,19 +82,19 @@ func quotedRules(text string, page int) (string, keyboard, fields) {
 		text = text[cut:]
 	}
 	page = max(0, min(page, len(pages)-1))
-	var buttons []fields
+	var buttons []Fields
 	if page > 0 {
-		buttons = append(buttons, button("上一頁", fmt.Sprintf("rules:%d", page-1)))
+		buttons = append(buttons, Button("上一頁", fmt.Sprintf("rules:%d", page-1)))
 	}
-	buttons = append(buttons, button("返回", "menu"))
+	buttons = append(buttons, Button("返回", "menu"))
 	if page+1 < len(pages) {
-		buttons = append(buttons, button("下一頁", fmt.Sprintf("rules:%d", page+1)))
+		buttons = append(buttons, Button("下一頁", fmt.Sprintf("rules:%d", page+1)))
 	}
 	body := pages[page]
-	return body, keyboard{buttons}, fields{"type": "blockquote", "offset": 0, "length": len(utf16.Encode([]rune(body)))}
+	return body, Keyboard{buttons}, Fields{"type": "blockquote", "offset": 0, "length": len(utf16.Encode([]rune(body)))}
 }
 
-func money(n int) string {
+func Money(n int) string {
 	s := strconv.Itoa(n)
 	for i := len(s) - 3; i > 0; i -= 3 {
 		s = s[:i] + "," + s[i:]
@@ -112,7 +112,7 @@ func joinPresent(sep string, values ...string) string {
 	return strings.Join(parts, sep)
 }
 
-func matchHeading(groups search.Matches) string {
+func MatchHeading(groups search.Matches) string {
 	if len(groups) == 0 {
 		return "找到符合條件的結果"
 	}
@@ -131,16 +131,16 @@ func matchHeading(groups search.Matches) string {
 	return strings.Join(lines, "\n")
 }
 
-func listingText(l search.Listing, format string, groups search.Matches) string {
-	heading := matchHeading(groups)
+func ListingText(l search.Listing, format string, groups search.Matches) string {
+	heading := MatchHeading(groups)
 	price := "租金未提供"
 	if l.Rent > 0 {
-		price = money(l.Rent) + "元/月"
+		price = Money(l.Rent) + "元/月"
 	}
 	layout := joinPresent(" · ", l.Layout, l.Area, l.Floor)
 	if format == "compact" {
 		if l.Rent > 0 {
-			price = "$" + money(l.Rent)
+			price = "$" + Money(l.Rent)
 		}
 		location := l.Region + l.Section
 		if location != "" {

@@ -17,6 +17,7 @@ import (
 	"github.com/Oschangkai/peekabell/internal/nest"
 	"github.com/Oschangkai/peekabell/internal/search"
 	"github.com/Oschangkai/peekabell/internal/store"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 func must(t *testing.T, e error) {
@@ -220,12 +221,12 @@ func TestQueue(t *testing.T) {
 	commit := func() { must(t, store.Finish(a.db, c, "run", matches)) }
 	commit()
 	calls := 0
-	a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+	a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 		calls++
 		if calls == 1 {
 			return 503, "{}"
 		}
-		var m message
+		var m telegram.Message
 		must(t, json.NewDecoder(r.Body).Decode(&m))
 		if !strings.Contains(m.Text, "A、B") {
 			t.Error(m.Text)
@@ -276,14 +277,14 @@ func TestBaseline(t *testing.T) {
 func TestPermissions(t *testing.T) {
 	a := setup(t)
 	calls := 0
-	a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+	a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 		calls++
 		if r.URL.Path != "/answerCallbackQuery" {
 			t.Fatal(r.URL)
 		}
 		return 200, `{"ok":true,"result":true}`
 	})}
-	var u update
+	var u telegram.Update
 	u.Callback.ID = "1"
 	u.Callback.From.ID = 123
 	u.Callback.Message.Chat.ID = 45
@@ -347,14 +348,14 @@ func TestCheckOnly(t *testing.T) {
 func TestPhotoFallback(t *testing.T) {
 	a := setup(t)
 	methods := []string{}
-	a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+	a.bot = telegram.Bot{URL: "https://invalid.test/", HTTP: fake(func(r *http.Request) (int, string) {
 		methods = append(methods, r.URL.Path)
 		if r.URL.Path == "/sendPhoto" {
 			return 400, `{"ok":false}`
 		}
 		return 200, `{"ok":true,"result":{"message_id":6}}`
 	})}
-	id, pending, e := a.bot.postCard(t.Context(), 1, []string{"https://invalid.test/no.jpg"}, "租屋", nil)
+	id, pending, e := a.bot.PostCard(t.Context(), 1, []string{"https://invalid.test/no.jpg"}, "租屋", nil)
 	must(t, e)
 	if id != 6 || len(pending) != 1 || !slices.Equal(methods, []string{"/sendPhoto", "/sendMessage"}) {
 		t.Fatal(id, methods)

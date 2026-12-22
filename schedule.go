@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Oschangkai/peekabell/internal/search"
+	"github.com/Oschangkai/peekabell/internal/telegram"
 )
 
 func (a *app) serve(ctx context.Context) error {
@@ -14,8 +15,10 @@ func (a *app) serve(ctx context.Context) error {
 	defer func() { cancel(); wg.Wait() }()
 	a.registerCommands(ctx)
 	telegramLog.info("poll_started", "開始接收 Telegram 指令", "id_only", len(a.admins) == 0)
-	updates := make(chan update)
-	wg.Go(func() { a.poll(ctx, updates) })
+	updates := make(chan telegram.Update)
+	wg.Go(func() {
+		a.bot.Poll(ctx, updates, func(err error) { telegramLog.warn("poll_failed", "Telegram 接收失敗", "error", err) })
+	})
 	if len(a.admins) == 0 {
 		for {
 			select {
