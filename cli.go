@@ -51,17 +51,18 @@ func execute(ctx context.Context, args []string) error {
 		mode = "explain"
 	}
 	switch mode {
-	case "", "explain", "check", "scrape", "--id-only", "-id-only":
+	case "", "explain", "check", "plan", "scrape", "--id-only", "-id-only":
 	case "--help", "-h":
-		fmt.Println("peekabell [check | scrape | explain <ID> | --id-only]")
+		fmt.Println("peekabell [check | plan | scrape | explain <ID> | --id-only]")
 		return nil
 	default:
-		return errors.New("用法：peekabell [check | scrape | explain <ID> | --id-only]")
+		return errors.New("用法：peekabell [check | plan | scrape | explain <ID> | --id-only]")
 	}
 	appLog.info("started", "Peekabell 啟動", "mode", first(mode, "serve"))
 	defer appLog.info("stopped", "Peekabell 結束")
 	a := &app{start: time.Now()}
-	if mode != "check" && mode != "explain" {
+	offline := mode == "check" || mode == "plan" || mode == "explain"
+	if !offline {
 		token, e := secret("TELEGRAM_BOT_TOKEN")
 		if e != nil {
 			return e
@@ -97,7 +98,7 @@ func execute(ctx context.Context, args []string) error {
 	}
 	if err != nil {
 		configLog.failure("invalid", "設定檢查失敗", "error", err)
-		if mode != "check" && mode != "explain" {
+		if !offline {
 			msg := "config.yaml 檢查失敗，請執行 peekabell check。"
 			msg += "\n" + err.Error()
 			a.alertAdmins(ctx, msg)
@@ -105,6 +106,10 @@ func execute(ctx context.Context, args []string) error {
 		return fmt.Errorf("config.yaml: %w", err)
 	}
 	configLog.info("validated", "設定檢查通過", "queries", len(c.plans), "bound", c.Telegram.Chat != 0, "verbose", c.Verbose)
+	if mode == "plan" {
+		fmt.Print(scrapePlan(c))
+		return nil
+	}
 	if mode == "check" {
 		fmt.Printf("設定有效，共 %d 組查詢\n", len(c.plans))
 		return nil

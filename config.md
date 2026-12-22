@@ -22,6 +22,8 @@
 
 啟動時自動檢查設定，也可執行 `peekabell check`。此指令只驗證 YAML 與搜尋條件，不需要 Telegram 憑證，也不會連線或修改資料庫。
 
+可用 `./peekabell plan` 或 `docker compose run --rm peekabell plan` 離線預覽。每組查詢列出搜尋端條件、第一頁參數和本機比對方案。例如關閉 `strict_search` 時，必備冰箱只在本機比對。開啟後，搜尋端也會收到 `option=icebox`。相同查詢共用清單，查詢組數不含後續翻頁和詳情請求。
+
 ## Telegram Bot (telegram)
 
 | 鍵名 | 型別 | 預設值 | 用途 |

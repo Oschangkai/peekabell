@@ -111,9 +111,10 @@ type config struct {
 }
 
 type branch struct {
-	Search string
-	Names  []string
-	Rules  []condition
+	SearchIndex int
+	Search      string
+	Names       []string
+	Rules       []condition
 }
 
 var formats = []string{"compact", "default", "full"}
@@ -198,7 +199,7 @@ func parseConfig(raw []byte) (*config, error) {
 			return nil, fmt.Errorf("search[%d]: %w", i, err)
 		}
 		for j := 0; j < max(1, len(s.Filters.Any)); j++ {
-			b := branch{Search: name, Names: slices.Clone(s.Filters.All), Rules: []condition{s.Condition}}
+			b := branch{SearchIndex: i, Search: name, Names: slices.Clone(s.Filters.All), Rules: []condition{s.Condition}}
 			if len(s.Filters.Any) > 0 {
 				b.Names = append(b.Names, s.Filters.Any[j])
 			}
@@ -261,15 +262,14 @@ func (r condition) validate() error {
 }
 
 // Only send positive options known to the catalog. Keep every rule for local checks.
-func (b branch) addStrictOptions(q url.Values) {
-	values := map[string][]string{}
+func (b branch) strictOptions(visit func(param, name, code string)) {
 	add := func(field, param string, names []string) {
 		for _, name := range names {
 			if field == "option" {
 				name = "有" + strings.TrimPrefix(name, "有")
 			}
 			if code, ok := optionCode(field, "", name); ok && code != "" {
-				values[param] = append(values[param], code)
+				visit(param, name, code)
 			}
 		}
 	}
@@ -281,6 +281,11 @@ func (b branch) addStrictOptions(q url.Values) {
 		add("notice", "multiNotice", r.Notice)
 		add("fitment", "fitment", r.Fitment)
 	}
+}
+
+func (b branch) addStrictOptions(q url.Values) {
+	values := map[string][]string{}
+	b.strictOptions(func(param, _, code string) { values[param] = append(values[param], code) })
 	for key, codes := range values {
 		slices.Sort(codes)
 		q.Set(key, strings.Join(slices.Compact(codes), ","))

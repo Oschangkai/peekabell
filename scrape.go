@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -114,11 +116,13 @@ type candidate struct {
 	branches []branch
 }
 
+func (c *config) queryOrder() []string { return slices.Sorted(maps.Keys(c.plans)) }
+
 func (n nest) list(ctx context.Context, c *config, report func(string)) (map[string]*candidate, error) {
 	all := map[string]*candidate{}
-	queryNo := 0
-	for query, branches := range c.plans {
-		queryNo++
+	for i, query := range c.queryOrder() {
+		queryNo := i + 1
+		branches := c.plans[query]
 		seen := map[string]bool{}
 		for offset := 0; ; offset += pageSize {
 			var items []listing

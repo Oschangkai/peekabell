@@ -36,9 +36,12 @@ The first complete scrape of a new database sends all matches by default. Set `n
 docker compose config -q
 docker compose pull
 docker compose run --rm peekabell check
+docker compose run --rm peekabell plan
 ```
 
-The check reads the YAML and embedded search options. It needs no credentials, makes no network requests, and leaves SQLite untouched.
+Use `check` to validate the YAML and `plan` to preview a scrape. Both commands run offline without Telegram credentials or SQLite access. Compose still requires both mounted secret files to exist.
+
+The plan lists each distinct query in execution order, its first-page parameters, and the search and filter combinations evaluated locally. Multiple combinations can share one query. Some conditions appear at both stages because the app checks them again locally. The request timestamp is generated at runtime. Page counts, detail requests and matches depend on live results.
 
 ### 3. Identify the admins and bind a chat
 
@@ -102,6 +105,7 @@ export TELEGRAM_ALLOWED_USER_ID_FILE="$PWD/secrets/telegram_allowed_user_ids"
 | --- | --- |
 | `./peekabell --id-only` | Enable only `/id` while setting up admins |
 | `./peekabell` | Start Telegram, the queue, and the schedule |
+| `./peekabell plan` | Preview queries and local filters without starting a scrape |
 | `./peekabell scrape` | Run once immediately after binding, deliver due notifications, and exit |
 
 Only one process can write to each database. Use Telegram `/scrape` while the service is running. For a standalone Compose run, stop the service first and run `docker compose run --rm peekabell scrape`. Both manual commands contact Nest.
