@@ -35,7 +35,7 @@ func (b *Bounds) intersect(v Bounds) {
 }
 
 type Selection struct{ Include, Exclude []string }
-type Required struct{ Required, Excluded []string }
+type Required struct{ Required, Exclude []string }
 type location struct {
 	Sections         []string
 	School, Business string
@@ -252,14 +252,14 @@ func (r Condition) validate() error {
 			return fmt.Errorf("poster 找不到身分 %q", v)
 		}
 	}
-	for _, v := range slices.Concat(r.Excluded, r.Tags.Required, r.Tags.Excluded, r.Facilities.Required, r.Facilities.Excluded) {
+	for _, v := range slices.Concat(r.Excluded, r.Tags.Required, r.Tags.Exclude, r.Facilities.Required, r.Facilities.Exclude) {
 		if strings.TrimSpace(v) == "" {
 			return errors.New("條件不可含空白選項")
 		}
 	}
-	for _, pair := range []Required{r.Tags, {equipment(r.Facilities.Required), equipment(r.Facilities.Excluded)}, r.Features} {
+	for _, pair := range []Required{r.Tags, {equipment(r.Facilities.Required), equipment(r.Facilities.Exclude)}, r.Features} {
 		for _, v := range pair.Required {
-			if slices.Contains(pair.Excluded, v) {
+			if slices.Contains(pair.Exclude, v) {
 				return fmt.Errorf("%q 同時要求和排除", v)
 			}
 		}

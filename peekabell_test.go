@@ -122,7 +122,7 @@ func TestDetail(t *testing.T) {
 	}
 	r := search.Condition{}
 	r.Facilities.Required = []string{"冷氣"}
-	r.Facilities.Excluded = []string{"電視"}
+	r.Facilities.Exclude = []string{"電視"}
 	if !r.Matches(l, l.Facts()) {
 		t.Fatal("unknown should pass")
 	}
@@ -130,7 +130,7 @@ func TestDetail(t *testing.T) {
 	if r.Matches(l, l.Facts()) {
 		t.Fatal("explicit missing")
 	}
-	r.Facilities = search.Required{Excluded: []string{"有冰箱"}}
+	r.Facilities = search.Required{Exclude: []string{"有冰箱"}}
 	if r.Matches(l, l.Facts()) {
 		t.Fatal("explicit excluded")
 	}

@@ -121,7 +121,9 @@ filters:
 preferences:
   生活便利:
     features: [有陽台]
-    facilities: [天然瓦斯]
+    facilities:
+      include: [天然瓦斯]
+      exclude: [電視]
   空間:
     ping: {min: 30}
     bathrooms: {min: 2}
@@ -129,9 +131,11 @@ preferences:
 
 | 群組內欄位 | 格式與限制 |
 | --- | --- |
-| `facilities`、`features`、`tags` | 字串清單。設備可省略「有」，特色使用內建選項，標籤比對完整文字。 |
-| `poster`、`building_type`、`rent_includes` | 字串清單，使用對應的內建選項。 |
+| `facilities`、`features`、`tags` | 清單或偏好物件。設備可省略「有」，特色使用內建選項，標籤比對完整文字。 |
+| `poster`、`building_type`、`rent_includes` | 清單或偏好物件，使用對應的內建選項。 |
 | `price`、`ping`、`floor`、`rooms`、`bathrooms` | 非負整數範圍，使用 `min` 或 `max`，包含端點。 |
+
+上述六種清單欄位可改用含 `include` 或 `exclude` 的物件，兩者可並用，至少填一個選項。直接寫清單等同 `include`。每個選項獨立判斷，`include` 在確認符合時加分，`exclude` 在確認不符合時加分。例如明列未提供電視才顯示「無電視」，未提及電視不加分。同組同欄位的兩份清單不得包含相同選項。
 
 偏好不改變搜尋參數。只有通過篩選的方案會貢獻亮點。未知不加分，重複項目只顯示一次。請用 `plan` 預覽實際套用與略過的項目。
 
@@ -158,7 +162,7 @@ preferences:
 | `location.mrt.distance` | 整數（公尺） | 選定路線後預設 `1000`，可選 `500`、`1000`、`1500`、`2000` |
 | `price`、`ping`、`floor`、`rooms`、`bathrooms` | 範圍物件 | `min`、`max` 皆為選填非負整數，包含端點，省略一端表示該端不限 |
 | `kinds`、`exclude`、`notice`、`fitment`、`rent_includes`、`excluded_keywords` | 字串清單 | 空清單，`kinds` 最多一項 |
-| `features`、`facilities`、`tags` | 物件 | `required` 和 `excluded` 各為選填字串清單，預設皆空 |
+| `features`、`facilities`、`tags` | 物件 | `required` 和 `exclude` 各為選填字串清單，預設皆空 |
 | `building_type`、`poster` | 物件 | `include` 和 `exclude` 各為選填字串清單，預設皆空 |
 | `require_address` | 布林 | `false` |
 | `rental_notes.water`、`rental_notes.electricity`、`rental_notes.tenant` | 字串 | 空字串 |
@@ -180,7 +184,7 @@ preferences:
 | `poster` | 屋主、代理人、仲介 |
 | `facilities` | 嚴格搜尋支援`有冷氣`、`有熱水器`、`有冰箱`、`有洗衣機`、`有電視`、`有天然瓦斯`、`有網路`、`有第四台`、`有床`。可省略開頭的「有」，其他設備名稱只在本機比對 |
 
-`features.excluded`、`tags`、`excluded_keywords` 和租住說明文字可自行填寫。標籤與排除特色依完整標籤文字比對，排除關鍵字則採部分比對。
+`features.exclude`、`tags`、`excluded_keywords` 和租住說明文字可自行填寫。標籤與排除特色依完整標籤文字比對，排除關鍵字則採部分比對。
 
 - 整層住家及其他類型不能指定 `notice`。只有「其他」能將農舍列入 `building_type.include`。
 - 獨立套房、分租套房及雅房不能指定房數或衛浴數。只有這三類可要求「有戶外窗」。
@@ -203,11 +207,11 @@ preferences:
 | 租金（元／月） | `price` | `{min: 23000, max: 25000}` | 數值範圍 |
 | 格局（房） | `rooms` | 3 房填 `{min: 3, max: 3}`，4 房以上填 `{min: 4}` | 數值範圍（房數） |
 | 特色 | `features.required` | `[有電梯, 可開伙, 可養寵物, 免服務費, 非社會住宅]` | 完全比對，須全部符合 |
-| 排除特色 | `features.excluded` | `[社會住宅]` | 物件標籤明確命中任一項才排除 |
+| 排除特色 | `features.exclude` | `[社會住宅]` | 物件標籤明確命中任一項才排除 |
 | 租金含 | `rent_includes` | `[管理費, 水費]` | 完全比對，須全部包含 |
 | 坪數 | `ping` | `{min: 20}` | 數值範圍 |
 | 衛浴（衛） | `bathrooms` | `{min: 2}` | 數值範圍 |
-| 設備 | `facilities` | `{required: [冰箱, 冷氣], excluded: [電視]}` | 格式比對，「有冰箱」可填「冰箱」 |
+| 設備 | `facilities` | `{required: [冰箱, 冷氣], exclude: [電視]}` | 格式比對，「有冰箱」可填「冰箱」 |
 | 型態 | `building_type` | `{include: [電梯大樓, 公寓]}` | 完全比對 |
 | 樓層 | `floor` | `{min: 2, max: 10}` | 數值範圍 |
 | 排除 | `exclude` | `[排除一樓, 排除頂樓, 排除頂樓加蓋]` | 完全比對，命中任一項即排除 |
@@ -228,7 +232,7 @@ preferences:
 | 租住說明 → 身份要求 | `rental_notes.tenant` | `上班族` | 暫按完整文字比對，選項格式待確認 |
 | 排除關鍵字 | `excluded_keywords` | `[短租, 分租]` | 部分比對，包含任一詞即排除 |
 
-設備和標籤用 `required` 指定全部必備、`excluded` 指定任一出現即排除。型態和刊登者用 `include` 指定任一可接受的選項、`exclude` 指定排除的選項。兩者可單獨使用，排除優先。
+設備、特色和標籤用 `required` 指定全部必備、`exclude` 指定任一出現即排除。型態和刊登者用 `include` 指定任一可接受的選項、`exclude` 指定排除的選項。兩者可單獨使用，排除優先。
 
 ### 未知條件
 

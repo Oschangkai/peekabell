@@ -2,6 +2,6 @@
 other: {options: {有電梯: lift, 有陽台: balcony, 可養寵物: pets, 非社會住宅: non-social-housing}}
 option: {options: {有冰箱: icebox, 有冷氣: cold}}
 priceadd: {options: {水費: "1", 管理費: "4"}}
-shape: {options: {電梯大樓: "2"}}
+shape: {options: {公寓: "1", 電梯大樓: "2"}}
 notice: {options: {男女皆可: all_sex}}
 fitment: {options: {新裝潢: "99"}}

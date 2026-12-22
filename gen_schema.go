@@ -112,9 +112,23 @@ func shape(t reflect.Type) schema {
 			if tag == "" {
 				tag = strings.ToLower(f.Name)
 			}
+			if f.Type == reflect.TypeFor[search.PreferenceOptions]() {
+				list := annotate(tag, shape(reflect.TypeFor[[]string]()))
+				pair := schema{"type": "object", "additionalProperties": false,
+					"properties": schema{"include": list, "exclude": list},
+					"anyOf":      []schema{{"required": []string{"include"}, "properties": schema{"include": schema{"minItems": 1}}}, {"required": []string{"exclude"}, "properties": schema{"exclude": schema{"minItems": 1}}}},
+				}
+				props[tag] = schema{"oneOf": []schema{list, pair}, "description": "A list means include. Exclude highlights confirmed absence only. Neither filters listings."}
+				continue
+			}
 			child := shape(f.Type)
 			if slices.Contains(strings.Split(opts, ","), "inline") {
 				maps.Copy(props, child["properties"].(schema))
+				continue
+			}
+			// Nested exclude lists take their options from the parent field.
+			if tag == "exclude" && (t == reflect.TypeFor[search.Required]() || t == reflect.TypeFor[search.Selection]()) {
+				props[tag] = child
 				continue
 			}
 			props[tag] = annotate(tag, child)
@@ -195,7 +209,7 @@ func annotate(key string, s schema) schema {
 			break
 		}
 		for name, list := range s["properties"].(schema) {
-			if key == "features" && name == "excluded" {
+			if key == "features" && name == "exclude" {
 				continue
 			}
 			list.(schema)["items"] = option

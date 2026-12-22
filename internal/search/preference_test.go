@@ -18,7 +18,7 @@ search:
     filters: {all_of: [基本], any_of: [A, B]}
 filters:
   基本:
-    facilities: {required: [冰箱], excluded: [電視]}
+    facilities: {required: [冰箱], exclude: [電視]}
     preferences: [共用]
   A:
     price: {max: 43000}
@@ -152,5 +152,54 @@ func TestSettingsSnapshot(t *testing.T) {
 	must(t, os.WriteFile("config.yaml", []byte("external edit"), 0600))
 	if _, err := next.Change("verbose", false); err == nil {
 		t.Fatal("overwrote external edit")
+	}
+}
+
+func TestPreferenceDirections(t *testing.T) {
+	const raw = `database: test.db
+timezone: Asia/Taipei
+search:
+  - {region: 新北市, preferences: [生活], strict_search: true}
+preferences:
+  生活:
+    facilities: {include: [冷氣], exclude: [有電視]}
+    features: {exclude: [可養寵物]}
+    tags: {exclude: [近公園]}
+    poster: {exclude: [仲介]}
+    building_type: {exclude: [電梯大樓]}
+    rent_includes: {exclude: [管理費]}
+`
+	c, err := Parse([]byte(raw))
+	must(t, err)
+	if !strings.Contains(Plan(c), "生活｜無電視") || !strings.Contains(Plan(c), "生活｜不含管理費") {
+		t.Fatal(Plan(c))
+	}
+	b := c.Plans[c.QueryOrder()[0]]
+	check := func(l Listing, want string) {
+		t.Helper()
+		groups, ev := Evaluate(l, b, "detail")
+		if len(groups) != 1 || len(ev.Results[0].Preferences) != 7 {
+			t.Fatal(ev)
+		}
+		for _, r := range ev.Results[0].Preferences {
+			if r.State != want {
+				t.Errorf("%s got %s, want %s", r.Label, r.State, want)
+			}
+		}
+		n := 0
+		if want == Matched {
+			n = 7
+		}
+		if len(ev.Highlights) != n {
+			t.Fatal(ev.Highlights)
+		}
+	}
+	check(Listing{Summary: Summary{Building: "未說明"}}, Unknown)
+	check(Listing{Summary: Summary{Poster: "屋主", Building: "公寓"}, Detail: Detail{Provided: []string{"有冷氣"}, Missing: []string{"電視"}, CompleteTags: true, Info: map[string]string{"養寵物": "不可", "管理費": "另計"}}}, Matched)
+	check(Listing{Summary: Summary{Poster: "仲介", Building: "電梯大樓", Tags: []string{"近公園", "可養寵物"}}, Detail: Detail{Provided: []string{"電視"}, Missing: []string{"冷氣"}, Info: map[string]string{"管理費": "已含"}}}, Unmatched)
+	for _, bad := range []string{"{excluded: [電視]}", "{include: [有電視], exclude: [電視]}", "{exclude: []}", "{exclude: 電視}", "{exclude: [電視], exclude: [冷氣]}"} {
+		if _, err := Parse([]byte(strings.Replace(raw, "{include: [冷氣], exclude: [有電視]}", bad, 1))); err == nil {
+			t.Error(bad)
+		}
 	}
 }

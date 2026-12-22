@@ -12,7 +12,7 @@ timezone: Asia/Taipei
 search:
   - region: 新北市
     strict_search: true
-    facilities: {required: [冰箱, 衣櫃], excluded: [網路, 電視]}
+    facilities: {required: [冰箱, 衣櫃], exclude: [網路, 電視]}
     features: {required: [非社會住宅]}
     filters: [A, B, C]
 filters:
@@ -66,5 +66,21 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestExcludeKey(t *testing.T) {
+	for _, field := range []string{"facilities", "features", "tags"} {
+		for _, scope := range []string{"    FIELD: ", "    filters: [A]\nfilters:\n  A:\n    FIELD: "} {
+			raw := "database: test.db\ntimezone: Asia/Taipei\nsearch:\n  - region: 新北市\n" + strings.Replace(scope, "FIELD", field, 1) + "{exclude: [自訂文字]}\n"
+			c, err := Parse([]byte(raw))
+			must(t, err)
+			if !strings.Contains(Plan(c), "自訂文字") {
+				t.Fatal(raw)
+			}
+			if _, err := Parse([]byte(strings.Replace(raw, "exclude:", "excluded:", 1))); err == nil {
+				t.Fatal("accepted legacy key", field)
+			}
+		}
 	}
 }

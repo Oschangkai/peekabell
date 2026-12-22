@@ -4,18 +4,49 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
+
+// PreferenceOptions accepts a plain list as shorthand for include.
+type PreferenceOptions Selection
+
+func (o *PreferenceOptions) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.SequenceNode {
+		return n.Decode(&o.Include)
+	}
+	// Node.Decode does not inherit KnownFields from the outer decoder.
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d 偏好須為清單或 include/exclude 物件", n.Line)
+	}
+	for i := 0; i < len(n.Content); i += 2 {
+		key := n.Content[i]
+		if key.Value != "include" && key.Value != "exclude" {
+			return fmt.Errorf("line %d 偏好只接受 include 或 exclude", key.Line)
+		}
+	}
+	if err := n.Decode((*Selection)(o)); err != nil {
+		return err
+	}
+	if len(o.Include)+len(o.Exclude) == 0 {
+		return fmt.Errorf("line %d 偏好至少需要一個選項", n.Line)
+	}
+	return nil
+}
+
+func (o PreferenceOptions) all() []string { return slices.Concat(o.Include, o.Exclude) }
 
 // A set is a list of independent preferences, never a query predicate.
 type PreferenceSet struct {
-	Facilities, Features, Tags, Poster   []string
-	Building                             []string `yaml:"building_type"`
-	Rent                                 []string `yaml:"rent_includes"`
+	Facilities, Features, Tags, Poster   PreferenceOptions
+	Building                             PreferenceOptions `yaml:"building_type"`
+	Rent                                 PreferenceOptions `yaml:"rent_includes"`
 	Price, Ping, Floor, Rooms, Bathrooms Bounds
 }
 
 type preference struct {
 	group, field, value, label string
+	negative                   bool
 	bounds                     Bounds
 }
 
@@ -41,9 +72,8 @@ func (p PreferenceSet) compile(name string) ([]preference, error) {
 		return nil, fmt.Errorf("preferences 名稱須為非空單行文字")
 	}
 	r := Condition{
-		Facilities: Required{Required: p.Facilities}, Features: Required{Required: p.Features},
-		Tags: Required{Required: p.Tags}, Rent: p.Rent,
-		Poster: Selection{Include: p.Poster}, Building: Selection{Include: p.Building},
+		Features: Required{Required: p.Features.all()}, Rent: p.Rent.all(),
+		Poster: Selection(p.Poster), Building: Selection(p.Building),
 		Price: p.Price, Ping: p.Ping, Floor: p.Floor, Rooms: p.Rooms, Bathrooms: p.Bathrooms,
 	}
 	if err := r.validate(); err != nil {
@@ -51,21 +81,32 @@ func (p PreferenceSet) compile(name string) ([]preference, error) {
 	}
 	var out []preference
 	for _, set := range []struct {
-		field, prefix string
-		values        []string
+		field, prefix, negativePrefix string
+		options                       PreferenceOptions
 	}{
-		{"設備", "", equipment(p.Facilities)},
-		{"特色", "", p.Features},
-		{"標籤", "", p.Tags},
-		{"租金包含", "含", p.Rent},
-		{"刊登者", "", p.Poster},
-		{"建物型態", "", p.Building},
+		{"設備", "", "無", PreferenceOptions{equipment(p.Facilities.Include), equipment(p.Facilities.Exclude)}},
+		{"特色", "", "無此特色：", p.Features},
+		{"標籤", "", "無此標籤：", p.Tags},
+		{"租金包含", "含", "不含", p.Rent},
+		{"刊登者", "", "非", p.Poster},
+		{"建物型態", "", "非", p.Building},
 	} {
-		for _, v := range set.values {
-			if strings.TrimSpace(v) == "" || strings.ContainsAny(v, "\r\n") {
-				return nil, fmt.Errorf("%s 選項須為非空單行文字", set.field)
+		for _, v := range set.options.Exclude {
+			if slices.Contains(set.options.Include, v) {
+				return nil, fmt.Errorf("%s %q 同時指定 include 和 exclude", set.field, v)
 			}
-			out = append(out, preference{group: name, field: set.field, value: v, label: set.prefix + v})
+		}
+		for i, values := range [][]string{set.options.Include, set.options.Exclude} {
+			prefix := set.prefix
+			if i == 1 {
+				prefix = set.negativePrefix
+			}
+			for _, v := range values {
+				if strings.TrimSpace(v) == "" || strings.ContainsAny(v, "\r\n") {
+					return nil, fmt.Errorf("%s 選項須為非空單行文字", set.field)
+				}
+				out = append(out, preference{group: name, field: set.field, value: v, label: prefix + v, negative: i == 1})
+			}
 		}
 	}
 	for _, item := range []struct {
@@ -129,11 +170,11 @@ func (p preference) redundant(rules []Condition) bool {
 		v := p.value
 		switch p.field {
 		case "設備":
-			if slices.Contains(equipment(r.Facilities.Required), v) || slices.Contains(equipment(r.Facilities.Excluded), v) {
+			if slices.Contains(equipment(r.Facilities.Required), v) || slices.Contains(equipment(r.Facilities.Exclude), v) {
 				return true
 			}
 		case "特色", "標籤":
-			for _, list := range [][]string{r.Features.Required, r.Features.Excluded, r.Tags.Required, r.Tags.Excluded} {
+			for _, list := range [][]string{r.Features.Required, r.Features.Exclude, r.Tags.Required, r.Tags.Exclude} {
 				if slices.Contains(list, v) {
 					return true
 				}
@@ -204,16 +245,29 @@ func (b *Branch) compilePreferences(c *Config) {
 }
 
 func evidence(yes, no bool) string {
+	if yes == no {
+		return Unknown
+	}
 	if no {
 		return Unmatched
 	}
-	if yes {
-		return Matched
-	}
-	return Unknown
+	return Matched
 }
 
 func (p preference) match(l Listing, f Facts) (string, string) {
+	state, actual := p.observe(l, f)
+	if p.negative {
+		switch state {
+		case Matched:
+			state = Unmatched
+		case Unmatched:
+			state = Matched
+		}
+	}
+	return state, actual
+}
+
+func (p preference) observe(l Listing, f Facts) (string, string) {
 	v := p.value
 	var n float64
 	switch p.field {
@@ -238,6 +292,9 @@ func (p preference) match(l Listing, f Facts) (string, string) {
 		x := f.Poster
 		if p.field == "建物型態" {
 			x = f.Building
+			if _, ok := OptionCode("shape", "", x); !ok {
+				return Unknown, x
+			}
 		}
 		return evidence(x == v, x != "" && x != v), x
 	case "月租":

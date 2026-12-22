@@ -21,7 +21,7 @@ search:
 filters:
   共同: {excluded_keywords: [短租]}
   A: {facilities: {required: [冰箱, 衣櫃]}}
-  B: {facilities: {required: [冷氣], excluded: [電視]}}
+  B: {facilities: {required: [冷氣], exclude: [電視]}}
 `
 	for _, strict := range []bool{false, true} {
 		data := raw

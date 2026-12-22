@@ -24,6 +24,7 @@ filters:
     # preferences: [空間]
     facilities:
       required: [冰箱, 冷氣]
+      # exclude: [電視]  # Reject listings that explicitly provide a TV.
     features:
       required: [有電梯, 非社會住宅]
     rental_notes:
@@ -33,7 +34,9 @@ filters:
 # preferences:
 #   生活便利:
 #     features: [有陽台]
-#     facilities: [天然瓦斯]
+#     facilities:
+#       include: [天然瓦斯]
+#       exclude: [電視]  # Highlight confirmed absence only.
 #     rent_includes: [管理費]
 #   空間:
 #     ping: {min: 30}

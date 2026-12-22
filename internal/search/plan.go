@@ -90,11 +90,11 @@ func localTerms(b Branch) []string {
 	var price, ping, floor, rooms, baths, lease Bounds
 	for _, r := range b.Rules {
 		add("必備設備", equipment(r.Facilities.Required)...)
-		add("排除設備", equipment(r.Facilities.Excluded)...)
+		add("排除設備", equipment(r.Facilities.Exclude)...)
 		add("必備特色", r.Features.Required...)
-		add("排除特色", r.Features.Excluded...)
+		add("排除特色", r.Features.Exclude...)
 		add("必備標籤", r.Tags.Required...)
-		add("排除標籤", r.Tags.Excluded...)
+		add("排除標籤", r.Tags.Exclude...)
 		add("租金包含", r.Rent...)
 		add("排除關鍵字", r.Excluded...)
 		add("樓層限制", r.Exclude...)

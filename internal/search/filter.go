@@ -103,18 +103,18 @@ func (r Condition) evaluate(l Listing, f Facts, out *verdict) {
 		absent := !slices.Contains(l.Tags, tag)
 		check(absent && l.CompleteTags, absent, "必備標籤 "+tag, "未列出")
 	}
-	for _, tag := range r.Tags.Excluded {
+	for _, tag := range r.Tags.Exclude {
 		check(slices.Contains(l.Tags, tag), !l.CompleteTags, "排除標籤 "+tag, "")
 	}
-	for _, tag := range r.Features.Excluded {
+	for _, tag := range r.Features.Exclude {
 		check(slices.Contains(l.Tags, tag), !l.CompleteTags, "排除特色 "+tag, "")
 	}
-	if len(r.Facilities.Required)+len(r.Facilities.Excluded) > 0 {
+	if len(r.Facilities.Required)+len(r.Facilities.Exclude) > 0 {
 		provided, missing := f.Facilities, f.Missing
 		for _, item := range equipment(r.Facilities.Required) {
 			check(slices.Contains(missing, item), !slices.Contains(provided, item), "必備設備 "+item, "未提供")
 		}
-		for _, item := range equipment(r.Facilities.Excluded) {
+		for _, item := range equipment(r.Facilities.Exclude) {
 			check(slices.Contains(provided, item), !slices.Contains(missing, item), "排除設備 "+item, "有提供")
 		}
 	}

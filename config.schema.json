@@ -3343,7 +3343,7 @@
           "facilities": {
             "additionalProperties": false,
             "properties": {
-              "excluded": {
+              "exclude": {
                 "items": {
                   "$ref": "#/definitions/catalog_option"
                 },
@@ -3361,7 +3361,7 @@
           "features": {
             "additionalProperties": false,
             "properties": {
-              "excluded": {
+              "exclude": {
                 "items": {
                   "type": "string"
                 },
@@ -3571,7 +3571,7 @@
           "tags": {
             "additionalProperties": false,
             "properties": {
-              "excluded": {
+              "exclude": {
                 "items": {
                   "type": "string"
                 },
@@ -3623,22 +3623,157 @@
             "type": "object"
           },
           "building_type": {
-            "items": {
-              "$ref": "#/definitions/catalog_shape"
-            },
-            "type": "array"
+            "description": "A list means include. Exclude highlights confirmed absence only. Neither filters listings.",
+            "oneOf": [
+              {
+                "items": {
+                  "$ref": "#/definitions/catalog_shape"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "include": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "include"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "exclude": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "exclude"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "exclude": {
+                    "items": {
+                      "$ref": "#/definitions/catalog_shape"
+                    },
+                    "type": "array"
+                  },
+                  "include": {
+                    "items": {
+                      "$ref": "#/definitions/catalog_shape"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           },
           "facilities": {
-            "items": {
-              "$ref": "#/definitions/catalog_option"
-            },
-            "type": "array"
+            "description": "A list means include. Exclude highlights confirmed absence only. Neither filters listings.",
+            "oneOf": [
+              {
+                "items": {
+                  "$ref": "#/definitions/catalog_option"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "include": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "include"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "exclude": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "exclude"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "exclude": {
+                    "items": {
+                      "$ref": "#/definitions/catalog_option"
+                    },
+                    "type": "array"
+                  },
+                  "include": {
+                    "items": {
+                      "$ref": "#/definitions/catalog_option"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           },
           "features": {
-            "items": {
-              "$ref": "#/definitions/catalog_other"
-            },
-            "type": "array"
+            "description": "A list means include. Exclude highlights confirmed absence only. Neither filters listings.",
+            "oneOf": [
+              {
+                "items": {
+                  "$ref": "#/definitions/catalog_other"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "include": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "include"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "exclude": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "exclude"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "exclude": {
+                    "items": {
+                      "$ref": "#/definitions/catalog_other"
+                    },
+                    "type": "array"
+                  },
+                  "include": {
+                    "items": {
+                      "$ref": "#/definitions/catalog_other"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           },
           "floor": {
             "additionalProperties": false,
@@ -3669,15 +3804,70 @@
             "type": "object"
           },
           "poster": {
-            "items": {
-              "enum": [
-                "屋主",
-                "代理人",
-                "仲介"
-              ],
-              "type": "string"
-            },
-            "type": "array"
+            "description": "A list means include. Exclude highlights confirmed absence only. Neither filters listings.",
+            "oneOf": [
+              {
+                "items": {
+                  "enum": [
+                    "屋主",
+                    "代理人",
+                    "仲介"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "include": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "include"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "exclude": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "exclude"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "exclude": {
+                    "items": {
+                      "enum": [
+                        "屋主",
+                        "代理人",
+                        "仲介"
+                      ],
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "include": {
+                    "items": {
+                      "enum": [
+                        "屋主",
+                        "代理人",
+                        "仲介"
+                      ],
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           },
           "price": {
             "additionalProperties": false,
@@ -3694,10 +3884,55 @@
             "type": "object"
           },
           "rent_includes": {
-            "items": {
-              "$ref": "#/definitions/catalog_priceadd"
-            },
-            "type": "array"
+            "description": "A list means include. Exclude highlights confirmed absence only. Neither filters listings.",
+            "oneOf": [
+              {
+                "items": {
+                  "$ref": "#/definitions/catalog_priceadd"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "include": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "include"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "exclude": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "exclude"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "exclude": {
+                    "items": {
+                      "$ref": "#/definitions/catalog_priceadd"
+                    },
+                    "type": "array"
+                  },
+                  "include": {
+                    "items": {
+                      "$ref": "#/definitions/catalog_priceadd"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           },
           "rooms": {
             "additionalProperties": false,
@@ -3714,10 +3949,55 @@
             "type": "object"
           },
           "tags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "description": "A list means include. Exclude highlights confirmed absence only. Neither filters listings.",
+            "oneOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "properties": {
+                      "include": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "include"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "exclude": {
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "exclude"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "exclude": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "include": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           }
         },
         "type": "object"
@@ -3788,7 +4068,7 @@
           "facilities": {
             "additionalProperties": false,
             "properties": {
-              "excluded": {
+              "exclude": {
                 "items": {
                   "$ref": "#/definitions/catalog_option"
                 },
@@ -3806,7 +4086,7 @@
           "features": {
             "additionalProperties": false,
             "properties": {
-              "excluded": {
+              "exclude": {
                 "items": {
                   "type": "string"
                 },
@@ -4056,7 +4336,7 @@
           "tags": {
             "additionalProperties": false,
             "properties": {
-              "excluded": {
+              "exclude": {
                 "items": {
                   "type": "string"
                 },

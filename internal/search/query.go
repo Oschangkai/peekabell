@@ -82,7 +82,7 @@ func (b Branch) queries(strict bool) ([]query, error) {
 	}
 	for _, r := range b.Rules {
 		for _, other := range b.Rules {
-			if overlap(equipment(r.Facilities.Required), equipment(other.Facilities.Excluded)) || overlap(r.Tags.Required, other.Tags.Excluded) || overlap(r.Features.Required, other.Features.Excluded) {
+			if overlap(equipment(r.Facilities.Required), equipment(other.Facilities.Exclude)) || overlap(r.Tags.Required, other.Tags.Exclude) || overlap(r.Features.Required, other.Features.Exclude) {
 				return nil, errors.New("必備與排除條件衝突")
 			}
 		}
