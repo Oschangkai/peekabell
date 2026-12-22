@@ -113,6 +113,14 @@ type Config struct {
 	Raw   []byte              `yaml:"-"`
 }
 
+// FileConfig is the strict YAML input shared with the editor schema generator.
+// Legacy fields never become part of the runtime configuration.
+type FileConfig struct {
+	Settings *Config `yaml:",inline"`
+	Notify   *bool   `yaml:"notify_on_first_scan"`
+	Legacy   *string `yaml:"initial_scan"`
+}
+
 type Branch struct {
 	SearchIndex int
 	Search      string
@@ -123,6 +131,8 @@ type Branch struct {
 	skipped     []string
 }
 
+var Posters = []string{"屋主", "代理人", "仲介"}
+var MRTDistances = []int{500, 1000, 1500, 2000}
 var Formats = []string{"compact", "default", "full"}
 var parser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
@@ -134,16 +144,11 @@ func ParseSchedule(expr string) (cron.Schedule, error) {
 }
 
 func Parse(raw []byte) (*Config, error) {
-	c := &Config{Schedule: DefaultSchedule, NotifyOnFirstScan: true, Raw: raw, Plans: map[string][]Branch{}}
-	c.Telegram.Format = "default"
+	c := &Config{Schedule: DefaultSchedule, NotifyOnFirstScan: DefaultNotifyOnFirstScan, Raw: raw, Plans: map[string][]Branch{}}
+	c.Telegram.Format = DefaultFormat
 	d := yaml.NewDecoder(bytes.NewReader(raw))
 	d.KnownFields(true)
-	// Keep the legacy enum out of the runtime configuration.
-	file := struct {
-		Settings *Config `yaml:",inline"`
-		Notify   *bool   `yaml:"notify_on_first_scan"`
-		Legacy   *string `yaml:"initial_scan"`
-	}{Settings: c}
+	file := FileConfig{Settings: c}
 	if err := d.Decode(&file); err != nil {
 		// yaml.TypeError may quote an input value. Keep the location, never the value.
 		var typed *yaml.TypeError
@@ -243,7 +248,7 @@ func (r Condition) validate() error {
 		return fmt.Errorf("未知 region %q", r.Region)
 	}
 	for _, v := range slices.Concat(r.Poster.Include, r.Poster.Exclude) {
-		if !slices.Contains([]string{"屋主", "代理人", "仲介"}, v) {
+		if !slices.Contains(Posters, v) {
 			return fmt.Errorf("poster 找不到身分 %q", v)
 		}
 	}
@@ -262,6 +267,9 @@ func (r Condition) validate() error {
 	return nil
 }
 
+const DefaultMRTDistance = 1000
+const DefaultNotifyOnFirstScan = true
+const DefaultFormat = "default"
 const DefaultSchedule = "@every 30m"
 
 func (c *Config) NextScrape(now time.Time) time.Time {

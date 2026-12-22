@@ -1,6 +1,6 @@
 package main
 
-//go:generate go run gen_catalog.go
+//go:generate go run gen_catalog.go catalog_data.go
 
 import (
 	"context"

@@ -6,7 +6,7 @@ A little ding when a new rental pops up.
 
 ## Quick start with Docker Compose
 
-Run these commands as a non-root user in the directory containing `compose.yaml` and `config.example.yaml`. Compose pulls the published image from GHCR. You can also [run the binary directly](#run-the-binary-directly).
+Run these commands as a non-root user in the directory containing `compose.yaml`, `config.example.yaml`, and `config.schema.json`. Compose pulls the published image from GHCR. You can also [run the binary directly](#run-the-binary-directly).
 
 ### 1. Create the configuration and secret files
 
@@ -14,6 +14,7 @@ Run these commands as a non-root user in the directory containing `compose.yaml`
 umask 077
 mkdir -p data secrets
 cp -n config.example.yaml data/config.yaml
+cp config.schema.json data/
 touch secrets/telegram_bot_token secrets/telegram_allowed_user_ids
 export HOST_UID="$(id -u)" HOST_GID="$(id -g)"
 ```
@@ -23,6 +24,8 @@ Put the bot token alone on one line in `secrets/telegram_bot_token`. Leave `secr
 To keep file permissions consistent across shells, save the numeric output of `id -u` and `id -g` as `HOST_UID` and `HOST_GID` in `.env`. See [.env.example](.env.example).
 
 ### 2. Choose your search and check it offline
+
+For completion in VS Code, install [YAML by Red Hat](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml). The workspace associates Peekabell configuration files with the [local schema](config.schema.json). For standalone files, keep the schema beside the YAML and use the first line from `config.example.yaml`. Copy the matching schema when upgrading. The service itself only needs the YAML.
 
 Edit `data/config.yaml`. The [example](config.example.yaml) searches for three-bedroom rentals in Banqiao at NT$23,000–27,000 per month. See the [configuration guide (繁體中文)](config.md) for field types, defaults, and filter examples. The [location directory](locations.md) lists the exact names for districts, schools, shopping areas, metro lines, and stations.
 
@@ -188,6 +191,8 @@ grep -E ' run=42( |$)' peekabell.log
 - Confirmed delivery permanently suppresses repeat alerts for that listing ID. If Telegram accepts a message but the confirmation is lost, a retry can produce a duplicate.
 
 ## Development
+
+`make schema` regenerates the tracked `config.schema.json` from Go configuration types and the catalog. Both `make generate` and `make build` include this step. Commit the schema with relevant code changes. CI runs `make check-schema` to detect drift without overwriting the schema. Local `make test` skips this comparison. The generator never reads personal configuration files.
 
 Source builds require access to the private catalog. Run `git submodule update --init` after cloning. Run `make build` to regenerate the search catalog and compile Peekabell. Without Make, run `go generate . && go build -trimpath -o peekabell .`. Git ignores `internal/search/catalog_gen.go`. Docker and CI regenerate it from the private search catalog. The binary looks up search codes directly in compiled Go code. It still reads your own `config.yaml` at startup.
 

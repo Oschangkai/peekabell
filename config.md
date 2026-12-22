@@ -4,6 +4,16 @@
 
 透過 Telegram 修改設定時直接寫回 `config.yaml`，SQLite 不另存設定。每個實例支援多位管理者，同時最多綁定一個推播聊天室。
 
+## Editor completion
+
+The [JSON Schema](config.schema.json) provides YAML completion and diagnostics. In VS Code, open the repository as a folder with the Red Hat YAML extension. For a standalone configuration, place the schema beside your YAML and add this comment at the top.
+
+```yaml
+# yaml-language-server: $schema=./config.schema.json
+```
+
+Select a region before an area, or an MRT line before a station, to narrow the suggestions. Run `peekabell check` to verify filter and preference references, combined ranges, time zones, and schedules. Update the local schema when replacing the binary.
+
 ## 應用程式
 
 | 鍵名 | 型別 | 必填或預設值 | 用途 |

@@ -16,7 +16,7 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
-    files: [README.md, config.example.yaml, config.md, locations.md]
+    files: [README.md, config.example.yaml, config.schema.json, config.md, locations.md]
 checksum:
   name_template: checksums.txt
 release:

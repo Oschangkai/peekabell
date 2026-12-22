@@ -196,9 +196,9 @@ func (b Branch) queries(strict bool) ([]query, error) {
 		}
 		dist := loc.MRT.Distance
 		if dist == 0 {
-			dist = 1000
+			dist = DefaultMRTDistance
 		}
-		if !slices.Contains([]int{500, 1000, 1500, 2000}, dist) {
+		if !slices.Contains(MRTDistances, dist) {
 			return nil, errors.New("location.mrt.distance 無效")
 		}
 		q.Set("mrt_distance", strconv.Itoa(dist))

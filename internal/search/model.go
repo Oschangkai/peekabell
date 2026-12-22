@@ -78,7 +78,7 @@ func num(re *regexp.Regexp, s string) float64 {
 
 func (l Listing) Facts() Facts {
 	f := Facts{Rooms: num(roomRE, l.Layout), Bathrooms: num(bathRE, l.Layout), Ping: num(areaRE, l.Area), Floor: num(floorRE, l.Floor), Top: num(topRE, l.Floor), Building: First(l.Building, l.Info["型態"])}
-	for _, v := range []string{"屋主", "代理人", "仲介"} {
+	for _, v := range Posters {
 		if strings.HasPrefix(l.Poster, v) {
 			f.Poster = v
 		}

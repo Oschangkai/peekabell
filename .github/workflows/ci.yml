@@ -67,7 +67,11 @@ jobs:
           test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
           go mod download
           go mod verify
-          make test
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            make check-schema test SCHEMA_CHECK_FLAGS=-structure-only
+          else
+            make check-schema test
+          fi
       - name: Check source image
         if: github.event_name == 'push' && !inputs.tag
         run: docker build -t peekabell .

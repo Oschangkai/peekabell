@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=./config.schema.json
 database: peekabell.db
 timezone: Asia/Taipei
 schedule: "@every 30m"
