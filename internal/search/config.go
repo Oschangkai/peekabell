@@ -47,6 +47,7 @@ type location struct {
 }
 
 type Condition struct {
+	Preferences                          []string
 	Region, Keywords                     string
 	Location                             location
 	Price, Rooms, Bathrooms, Ping, Floor Bounds
@@ -98,8 +99,13 @@ type Config struct {
 		Chat   int64 `yaml:"chat_id"`
 		Format string
 	}
-	Search  []Search
-	Filters map[string]Condition
+	Search      []Search
+	Filters     map[string]Condition
+	Preferences map[string]PreferenceSet
+	RulesText   string `yaml:"-"`
+	document    *yaml.Node
+	source      os.FileInfo
+	compiled    map[string][]preference
 
 	Zone  *time.Location      `yaml:"-"`
 	Timer cron.Schedule       `yaml:"-"`
@@ -112,6 +118,9 @@ type Branch struct {
 	Search      string
 	Names       []string
 	Rules       []Condition
+	order       int
+	preferences []*preference
+	skipped     []string
 }
 
 var Formats = []string{"compact", "default", "full"}
@@ -179,6 +188,9 @@ func Parse(raw []byte) (*Config, error) {
 	if len(c.Search) == 0 {
 		return nil, errors.New("search 至少需要一筆搜尋")
 	}
+	if err := c.validatePreferences(); err != nil {
+		return nil, err
+	}
 	for name, r := range c.Filters {
 		if name == "" {
 			return nil, errors.New("filters 名稱不可空白")
@@ -190,6 +202,24 @@ func Parse(raw []byte) (*Config, error) {
 	if err := c.compileQueries(); err != nil {
 		return nil, err
 	}
+	c.compiled = nil
+	// The strict decoder above rejects unknown fields. Keep a syntax tree for
+	// comment-preserving writes and render the public subset only at startup.
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	c.document = &doc
+	root := doc.Content[0]
+	var s strings.Builder
+	for i := 0; i < len(root.Content); i += 2 {
+		key := root.Content[i].Value
+		if key == "search" || key == "filters" || key == "preferences" {
+			s.WriteString(key + ":\n")
+			writeRules(&s, root.Content[i+1], "  ")
+		}
+	}
+	c.RulesText = strings.TrimSpace(s.String())
 	return c, nil
 }
 
@@ -230,58 +260,6 @@ func (r Condition) validate() error {
 		}
 	}
 	return nil
-}
-
-// Update only the Telegram-controlled fields. Preserve comments and refuse
-// to overwrite an operator's edits made since startup.
-func (c *Config) Change(key string, value any) (*Config, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(c.Raw, &doc); err != nil {
-		return nil, err
-	}
-	root := doc.Content[0]
-	for part := range strings.SplitSeq(key, ".") {
-		var child *yaml.Node
-		for i := 0; i < len(root.Content); i += 2 {
-			if root.Content[i].Value == part {
-				child = root.Content[i+1]
-				break
-			}
-		}
-		if root.Kind != yaml.MappingNode {
-			return nil, fmt.Errorf("%s 請使用 YAML 對應表", part)
-		}
-		if child == nil {
-			child = &yaml.Node{Kind: yaml.MappingNode}
-			root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: part}, child)
-		}
-		root = child
-	}
-	if err := root.Encode(value); err != nil {
-		return nil, err
-	}
-	raw, err := yaml.Marshal(&doc)
-	if err != nil {
-		return nil, err
-	}
-	next, err := Parse(raw)
-	if err != nil {
-		return nil, err
-	}
-	disk, err := os.ReadFile("config.yaml")
-	if err != nil || !bytes.Equal(disk, c.Raw) {
-		return nil, errors.New("設定已變更，請重新啟動")
-	}
-	f, err := os.CreateTemp(".", ".config-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(raw)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return nil, err
-	}
-	return next, os.Rename(f.Name(), "config.yaml")
 }
 
 const DefaultSchedule = "@every 30m"

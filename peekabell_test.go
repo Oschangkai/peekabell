@@ -95,6 +95,9 @@ func TestChange(t *testing.T) {
 	a := setup(t)
 	t.Chdir(t.TempDir())
 	must(t, os.WriteFile("config.yaml", a.cfg.Load().Raw, 0600))
+	loaded, loadErr := search.LoadConfig()
+	must(t, loadErr)
+	a.cfg.Store(loaded)
 	c, e := a.cfg.Load().Change("telegram.chat_id", int64(-55))
 	must(t, e)
 	if c.Telegram.Chat != -55 || !strings.Contains(string(c.Raw), "# /bind") {
@@ -145,7 +148,10 @@ func fake(fn func(*http.Request) (int, string)) *http.Client {
 
 func TestOfflineRun(t *testing.T) {
 	a := setup(t)
-	c := a.cfg.Load()
+	raw := strings.Replace(string(a.cfg.Load().Raw), "    filters: [家庭]", "    filters: [家庭]\n    preferences: [空間]", 1)
+	c, err := search.Parse([]byte(raw + "\npreferences:\n  空間: {ping: {min: 25}}\n"))
+	must(t, err)
+	c.Telegram.Chat = -22
 	requests := []string{}
 	n := nest.Client{DB: a.db, Base: "https://invalid.test", BFF: "https://invalid.test/list"}
 	n.HTTP = fake(func(r *http.Request) (int, string) {
@@ -168,6 +174,7 @@ func TestOfflineRun(t *testing.T) {
 	check(t, a, "SELECT json_extract(attributes,'$.evaluation.stage') FROM listing_facts WHERE listing_id='2'", "list")
 	check(t, a, "SELECT count(*) FROM listings", 2)
 	check(t, a, "SELECT filter_names FROM notifications", `["家庭"]`)
+	check(t, a, "SELECT json_extract(highlights,'$[0].label') FROM notifications", "坪數 ≥ 25")
 	if _, e = run(); e == nil || len(requests) != 2 {
 		t.Fatal("cooldown bypassed")
 	}

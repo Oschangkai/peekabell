@@ -35,6 +35,15 @@ func Initialize(db *sql.DB) error {
 			return err
 		}
 	}
+	var hasHighlights bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('notifications') WHERE name='highlights')").Scan(&hasHighlights); err != nil {
+		return err
+	}
+	if !hasHighlights {
+		if _, err = tx.Exec("ALTER TABLE notifications ADD COLUMN highlights TEXT"); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec("UPDATE notifications SET status='pending' WHERE status='sending'"); err != nil {
 		return err
 	}
@@ -110,8 +119,10 @@ func Finish(db *sql.DB, c *search.Config, run string, matched map[string]search.
 		if first && !c.NotifyOnFirstScan {
 			_, err = tx.Exec("INSERT OR IGNORE INTO baseline_ids VALUES(?)", id)
 		} else {
-			_, err = tx.Exec(`INSERT OR IGNORE INTO notifications(listing_id,status,run_id,filter_names)
- SELECT ?,'pending',?,? WHERE NOT EXISTS(SELECT 1 FROM baseline_ids WHERE listing_id=?)`, id, run, encodeMatches(names), id)
+			_, err = tx.Exec(`INSERT OR IGNORE INTO notifications(listing_id,status,run_id,filter_names,highlights)
+ SELECT ?1,'pending',?2,?3,CASE WHEN ?4 THEN
+ (SELECT json_extract(attributes,'$.evaluation.highlights') FROM listing_facts WHERE listing_id=?1) END
+ WHERE NOT EXISTS(SELECT 1 FROM baseline_ids WHERE listing_id=?1)`, id, run, encodeMatches(names), len(c.Preferences) > 0)
 		}
 		if err != nil {
 			return err
@@ -129,7 +140,7 @@ func Cleanup(db *sql.DB, now time.Time) error {
 	_, err := db.Exec(`DELETE FROM listings WHERE last_seen_at<? AND id NOT IN (SELECT listing_id FROM favorites)
  AND id NOT IN (SELECT listing_id FROM notifications WHERE status!='sent')
  AND id NOT IN (SELECT listing_id FROM notification_parts);
- UPDATE notifications SET run_id=NULL,filter_names=NULL,attempts=NULL,retry_at=NULL,sent_at=NULL,chat_id=NULL,message_id=NULL
+ UPDATE notifications SET run_id=NULL,filter_names=NULL,highlights=NULL,attempts=NULL,retry_at=NULL,sent_at=NULL,chat_id=NULL,message_id=NULL
  WHERE status='sent' AND run_id IS NOT NULL AND listing_id NOT IN (SELECT id FROM listings)`, now.Add(-90*24*time.Hour).UnixMilli())
 	return err
 }
@@ -161,12 +172,16 @@ func GetRentHistory(db *sql.DB, id string, offset, limit int) ([]RentChange, err
 }
 
 type Favorite struct {
-	ID, Title string
-	Rent      int
+	ID, Title  string
+	Rent       int
+	Highlights int
 }
 
 func GetFavorites(db *sql.DB, offset, limit int) ([]Favorite, error) {
-	rows, err := db.Query("SELECT id,title,coalesce(rent,0) FROM listings JOIN favorites ON id=listing_id ORDER BY added_at DESC,id LIMIT ? OFFSET ?", limit, offset)
+	rows, err := db.Query(`SELECT id,title,coalesce(rent,0),
+ coalesce(json_array_length(f.attributes,'$.evaluation.highlights'),0)
+ FROM listings JOIN favorites ON id=favorites.listing_id LEFT JOIN listing_facts f ON f.listing_id=id
+ ORDER BY added_at DESC,id LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +189,7 @@ func GetFavorites(db *sql.DB, offset, limit int) ([]Favorite, error) {
 	var entries []Favorite
 	for rows.Next() {
 		var item Favorite
-		if err := rows.Scan(&item.ID, &item.Title, &item.Rent); err != nil {
+		if err := rows.Scan(&item.ID, &item.Title, &item.Rent, &item.Highlights); err != nil {
 			return nil, err
 		}
 		entries = append(entries, item)
@@ -198,11 +213,19 @@ func encodeMatches(groups search.Matches) string {
 	return encode(groups)
 }
 
-func ListingState(db *sql.DB, id string) (bool, search.Matches, error) {
+func ListingState(db *sql.DB, id string, latest bool) (bool, search.Matches, []search.Highlight, error) {
 	var fav bool
 	var raw string
 	var names search.Matches
-	err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM favorites WHERE listing_id=?),coalesce((SELECT filter_names FROM notifications WHERE listing_id=?),'[]')", id, id).Scan(&fav, &raw)
+	var highlights []search.Highlight
+	var saved sql.NullString
+	err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM favorites WHERE listing_id=?1),
+ coalesce((SELECT filter_names FROM notifications WHERE listing_id=?1),'[]'),
+ CASE WHEN ?2 THEN (SELECT json_extract(attributes,'$.evaluation.highlights') FROM listing_facts WHERE listing_id=?1)
+ ELSE (SELECT highlights FROM notifications WHERE listing_id=?1) END`, id, latest).Scan(&fav, &raw, &saved)
+	if err == nil && saved.Valid {
+		err = json.Unmarshal([]byte(saved.String), &highlights)
+	}
 	if err == nil {
 		if strings.HasPrefix(raw, "[") {
 			var legacy []string
@@ -212,7 +235,7 @@ func ListingState(db *sql.DB, id string) (bool, search.Matches, error) {
 			err = json.Unmarshal([]byte(raw), &names)
 		}
 	}
-	return fav, names, err
+	return fav, names, highlights, err
 }
 
 func ArchivedListing(db *sql.DB, id string) (bool, error) {

@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS favorites(
 CREATE TABLE IF NOT EXISTS baseline_ids(listing_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS notifications(
  listing_id TEXT PRIMARY KEY,status TEXT NOT NULL CHECK(status IN ('pending','sending','failed','sent')),
- run_id TEXT,filter_names TEXT,attempts INTEGER DEFAULT 0,retry_at INTEGER,sent_at INTEGER,chat_id INTEGER,message_id INTEGER
+ run_id TEXT,filter_names TEXT,attempts INTEGER DEFAULT 0,retry_at INTEGER,sent_at INTEGER,chat_id INTEGER,message_id INTEGER,highlights TEXT
 );
 CREATE INDEX IF NOT EXISTS due ON notifications(status,retry_at);
 CREATE TABLE IF NOT EXISTS daily_stats(

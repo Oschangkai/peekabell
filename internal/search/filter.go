@@ -28,15 +28,17 @@ func equipment(a []string) []string {
 }
 
 type Evaluation struct {
-	Stage   string    `json:"stage"`
-	Results []verdict `json:"results"`
+	Highlights []Highlight `json:"highlights,omitempty"`
+	Stage      string      `json:"stage"`
+	Results    []verdict   `json:"results"`
 }
 
 type verdict struct {
-	Search   string   `json:"search"`
-	Filters  []string `json:"filters,omitempty"`
-	Rejected []string `json:"rejected,omitempty"`
-	Unknown  []string `json:"unknown,omitempty"`
+	Preferences []PreferenceResult `json:"preferences,omitempty"`
+	Search      string             `json:"search"`
+	Filters     []string           `json:"filters,omitempty"`
+	Rejected    []string           `json:"rejected,omitempty"`
+	Unknown     []string           `json:"unknown,omitempty"`
 }
 
 func (v *verdict) check(rejected, unknown bool, rule, actual string) {
@@ -108,7 +110,7 @@ func (r Condition) evaluate(l Listing, f Facts, out *verdict) {
 		check(slices.Contains(l.Tags, tag), !l.CompleteTags, "排除特色 "+tag, "")
 	}
 	if len(r.Facilities.Required)+len(r.Facilities.Excluded) > 0 {
-		provided, missing := equipment(l.Provided), equipment(l.Missing)
+		provided, missing := f.Facilities, f.Missing
 		for _, item := range equipment(r.Facilities.Required) {
 			check(slices.Contains(missing, item), !slices.Contains(provided, item), "必備設備 "+item, "未提供")
 		}
@@ -196,6 +198,15 @@ func Match(l Listing, branches []Branch) (bool, Matches) {
 }
 
 func Evaluate(l Listing, branches []Branch, stage string) (Matches, *Evaluation) {
+	return evaluate(l, branches, stage, true)
+}
+
+// Preliminary filtering must not compute or affect highlights.
+func Preliminary(l Listing, branches []Branch) (Matches, *Evaluation) {
+	return evaluate(l, branches, "list", false)
+}
+
+func evaluate(l Listing, branches []Branch, stage string, final bool) (Matches, *Evaluation) {
 	f := l.Facts()
 	ev := &Evaluation{Stage: stage, Results: make([]verdict, len(branches))}
 	var groups Matches
@@ -224,6 +235,9 @@ func Evaluate(l Listing, branches []Branch, stage string) (Matches, *Evaluation)
 	}
 	for _, names := range groups {
 		slices.Sort(names)
+	}
+	if final && len(groups) > 0 {
+		ev.addPreferences(branches, l, f)
 	}
 	return groups, ev
 }

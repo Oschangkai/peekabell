@@ -200,6 +200,15 @@ func Plan(c *Config) string {
 			for _, term := range localTerms(b) {
 				fmt.Fprintln(&out, "- "+term)
 			}
+			if len(b.preferences) > 0 {
+				fmt.Fprintln(&out, "加分條件：")
+				for _, p := range b.preferences {
+					fmt.Fprintf(&out, "- %s｜%s\n", p.group, p.label)
+				}
+			}
+			if len(b.skipped) > 0 {
+				fmt.Fprintln(&out, "略過加分（已受篩選限制）："+strings.Join(b.skipped, "、"))
+			}
 		}
 	}
 	fmt.Fprintf(&out, "\n每次翻頁 firstRow 增加 %d，請求間隔隨機 %d～%d 秒。實際頁數、詳情請求數和符合筆數須等搜尋後才知道。\n", PageSize, MinGapSeconds, MaxGapSeconds)

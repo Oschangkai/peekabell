@@ -72,6 +72,33 @@ Send `/bind` in the chat where you want alerts and confirm. Use `/ping` to check
 
 Use `/info` during a scrape to see the latest progress without starting a run. Peekabell saves unique listing counts after each page and filtered counts as it saves each listing. Daily and all-time totals survive restarts, even if a scrape stops early. The scheduled run and since-startup counters reset on restart. Manual runs leave the scheduled run counters unchanged.
 
+## Highlight optional preferences
+
+Define named `preferences` and reference them from a search, a filter, or both. Each item can earn a highlight independently. Preferences never exclude a rental or trigger extra requests. Restart after editing the YAML. The running service uses its compiled search plan and cached criteria.
+
+```yaml
+database: test.db
+timezone: Asia/Taipei
+search:
+  - name: 新店
+    region: 新北市
+    filters: [合租]
+    preferences: [生活便利]
+filters:
+  合租:
+    price: {max: 43000}
+    preferences: [空間]
+preferences:
+  生活便利:
+    features: [有陽台]
+    facilities: [天然瓦斯]
+  空間:
+    ping: {min: 30}
+    bathrooms: {min: 2}
+```
+
+Use `plan` to check which preferences apply and `explain <ID>` to inspect confirmed, missing, and unknown items. Tap **✨ 亮點** in Telegram to browse confirmed highlights in the same message. Favorites show the latest count. Existing alerts keep their original highlights.
+
 ## When does the first scrape run?
 
 These settings control when to scrape and which matches to announce.

@@ -20,6 +20,9 @@ func TestTelegramCode(t *testing.T) {
 	a := setup(t)
 	t.Chdir(t.TempDir())
 	must(t, os.WriteFile("config.yaml", a.cfg.Load().Raw, 0600))
+	loaded, loadErr := search.LoadConfig()
+	must(t, loadErr)
+	a.cfg.Store(loaded)
 	for _, tc := range []struct {
 		command, want string
 		code          []string

@@ -116,7 +116,7 @@ func (n scanRun) scan(ctx context.Context, c *search.Config, run string, report 
 		if err != nil && err != sql.ErrNoRows {
 			return result, err
 		}
-		names, ev := search.Evaluate(l, a.branches, "list")
+		names, ev := search.Preliminary(l, a.branches)
 		if len(names) > 0 && listErr == nil {
 			stage := "list"
 			// A delivered or baselined ID cannot trigger another notification.

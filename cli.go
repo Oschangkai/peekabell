@@ -96,11 +96,7 @@ func execute(ctx context.Context, args []string) error {
 			return a.serve(ctx)
 		}
 	}
-	raw, err := os.ReadFile("config.yaml")
-	var c *search.Config
-	if err == nil {
-		c, err = search.Parse(raw)
-	}
+	c, err := search.LoadConfig()
 	if err != nil {
 		configLog.failure("invalid", "設定檢查失敗", "error", err)
 		if !offline {

@@ -213,6 +213,7 @@ func (b Branch) queries(strict bool) ([]query, error) {
 }
 
 func (c *Config) compileQueries() error {
+	order := 0
 	for i, s := range c.Search {
 		name := strings.TrimSpace(s.Name)
 		if strings.ContainsAny(name, "\r\n") || s.Name != "" && name == "" {
@@ -234,6 +235,9 @@ func (c *Config) compileQueries() error {
 				}
 				b.Rules = append(b.Rules, r)
 			}
+			b.order = order
+			order++
+			b.compilePreferences(c)
 			qs, e := b.queries(s.StrictSearch)
 			if e != nil {
 				return fmt.Errorf("search[%d] %v: %w", i, b.Names, e)

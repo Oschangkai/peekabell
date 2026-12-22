@@ -16,6 +16,7 @@
 | `verbose` | 布林 | `false` | 控制自動搜尋的進度回報。手動搜尋一律回報進度 |
 | `telegram` | 物件 | 可省略 | 未綁定時可用 `/bind` 指定推播聊天室 |
 | `search` | 物件清單 | 必填 | 至少一筆搜尋，每組條件合併後須有縣市 |
+| `preferences` | 名稱對應偏好物件 | 空對照表 | 定義加分條件，供搜尋與篩選引用 |
 | `filters` | 名稱對應條件物件 | 空對照表 | 定義可重用的篩選方案，供各筆搜尋引用 |
 
 舊設定 `initial_scan: notify` 對應 `notify_on_first_scan: true`，`initial_scan: baseline` 對應 `notify_on_first_scan: false`。仍可讀取舊設定，新舊鍵不可同時使用。
@@ -90,6 +91,41 @@ filters:
     facilities:
       required: [冰箱, 洗衣機]
 ```
+
+## 加分條件 (preferences)
+
+`search[].preferences` 和 `filters.<名稱>.preferences` 都是選填的名稱清單，預設為空。名稱必須指向頂層 `preferences` 中的非空單行名稱。只支援引用，不接受行內物件、`any_of` 或 `all_of`。每組至少一項，群組內每個項目獨立加分。
+
+```yaml
+database: test.db
+timezone: Asia/Taipei
+search:
+  - name: 新店
+    region: 新北市
+    filters: [合租]
+    preferences: [生活便利]
+filters:
+  合租:
+    price: {max: 43000}
+    preferences: [空間]
+preferences:
+  生活便利:
+    features: [有陽台]
+    facilities: [天然瓦斯]
+  空間:
+    ping: {min: 30}
+    bathrooms: {min: 2}
+```
+
+| 群組內欄位 | 格式與限制 |
+| --- | --- |
+| `facilities`、`features`、`tags` | 字串清單。設備可省略「有」，特色使用內建選項，標籤比對完整文字。 |
+| `poster`、`building_type`、`rent_includes` | 字串清單，使用對應的內建選項。 |
+| `price`、`ping`、`floor`、`rooms`、`bathrooms` | 非負整數範圍，使用 `min` 或 `max`，包含端點。 |
+
+偏好不改變搜尋參數。只有通過篩選的方案會貢獻亮點。未知不加分，重複項目只顯示一次。請用 `plan` 預覽實際套用與略過的項目。
+
+啟動時讀取設定、驗證引用並編譯搜尋方案。編輯檔案後請重啟。Telegram 查看條件與搜尋使用記憶體中的設定，修改排程等可寫欄位時會檢查檔案是否變更，再寫回設定。
 
 ## 比對方式
 

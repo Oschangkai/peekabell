@@ -92,6 +92,22 @@ func explain(db *sql.DB, zone *time.Location, id string) (string, error) {
 		for _, rule := range v.Unknown {
 			fmt.Fprintln(&s, "⚠️ 無法確認（不據此排除）", rule)
 		}
+		if len(v.Preferences) > 0 {
+			fmt.Fprintln(&s, "✨ 加分條件")
+		}
+		for _, p := range v.Preferences {
+			icon := "❔"
+			if p.State == search.Matched {
+				icon = "✅"
+			} else if p.State == search.Unmatched {
+				icon = "➖"
+			}
+			fmt.Fprintf(&s, "%s %s｜%s", icon, p.Group, p.Label)
+			if p.Actual != "" {
+				fmt.Fprintf(&s, "（實際：%s）", p.Actual)
+			}
+			fmt.Fprintln(&s)
+		}
 	}
 	return strings.TrimSpace(s.String()), nil
 }

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Oschangkai/peekabell/internal/search"
 )
 
@@ -26,34 +24,6 @@ func InlineCode(parts ...string) (string, []Fields) {
 		offset += n
 	}
 	return strings.Join(parts, ""), entities
-}
-
-// Render decoded values so names retain their Unicode characters and
-// configuration comments stay private.
-func WriteRules(out *strings.Builder, node *yaml.Node, indent string) {
-	if node.Kind == yaml.AliasNode {
-		out.WriteString("*" + node.Value + "\n")
-		return
-	}
-	if node.Kind == yaml.ScalarNode {
-		out.WriteString(node.Value + "\n")
-		return
-	}
-	for i := 0; i < len(node.Content); i++ {
-		label := "-"
-		if node.Kind == yaml.MappingNode {
-			label = node.Content[i].Value + ":"
-			i++
-		}
-		child := node.Content[i]
-		out.WriteString(indent + label)
-		if child.Kind == yaml.MappingNode || child.Kind == yaml.SequenceNode {
-			out.WriteByte('\n')
-		} else {
-			out.WriteByte(' ')
-		}
-		WriteRules(out, child, indent+"  ")
-	}
 }
 
 // Paginate before calculating the quote so Telegram never receives an
@@ -131,8 +101,25 @@ func MatchHeading(groups search.Matches) string {
 	return strings.Join(lines, "\n")
 }
 
-func ListingText(l search.Listing, format string, groups search.Matches) string {
+func ListingText(l search.Listing, format string, groups search.Matches, highlights []search.Highlight) string {
 	heading := MatchHeading(groups)
+	if len(highlights) > 0 {
+		limit := 6
+		if format == "compact" {
+			limit = 3
+		} else if format == "full" {
+			limit = len(highlights)
+		}
+		var labels []string
+		for _, item := range highlights[:min(limit, len(highlights))] {
+			labels = append(labels, Clip(item.Label, 32))
+		}
+		line := strings.Join(labels, "、")
+		if len(highlights) > limit {
+			line += fmt.Sprintf(" +%d", len(highlights)-limit)
+		}
+		heading += "\n✨ " + Clip(line, 220)
+	}
 	price := "租金未提供"
 	if l.Rent > 0 {
 		price = Money(l.Rent) + "元/月"
@@ -216,4 +203,59 @@ func ListingText(l search.Listing, format string, groups search.Matches) string 
 		return joinPresent("\n\n", heading, strings.Join(lines, "\n"), l.URL)
 	}
 	return joinPresent("\n\n", joinPresent("\n", heading, l.URL), strings.Join(lines, "\n"))
+}
+
+// Keep each page short enough to edit an existing photo caption as well as text.
+func HighlightPage(id, format string, items []search.Highlight, page int) (string, Keyboard) {
+	const size = 6
+	last := max(0, (len(items)-1)/size)
+	page = max(0, min(page, last))
+	var text strings.Builder
+	fmt.Fprintf(&text, "✨ 物件亮點 · %d 項", len(items))
+	if last > 0 {
+		fmt.Fprintf(&text, "（%d/%d）", page+1, last+1)
+	}
+	// A narrower numeric match may belong to a later preference group.
+	// Collect each group once even if its items are not adjacent in the summary.
+	groups := make(map[string][]search.Highlight)
+	var names []string
+	for _, item := range items {
+		if _, ok := groups[item.Group]; !ok {
+			names = append(names, item.Group)
+		}
+		groups[item.Group] = append(groups[item.Group], item)
+	}
+	offset, remaining := page*size, size
+	for _, name := range names {
+		group := groups[name]
+		if offset >= len(group) {
+			offset -= len(group)
+			continue
+		}
+		if remaining == 0 {
+			break
+		}
+		fmt.Fprintf(&text, "\n\n%s", Clip(name, 24))
+		for _, item := range group[offset:min(offset+remaining, len(group))] {
+			fmt.Fprintf(&text, "\n✓ %s", Clip(item.Label, 40))
+			if item.Actual != "" && item.Actual != item.Label {
+				fmt.Fprintf(&text, "（實際：%s）", Clip(item.Actual, 24))
+			}
+			remaining--
+		}
+		offset = 0
+	}
+	k := Keyboard{}
+	var nav []Fields
+	prefix := "hl:" + id + ":" + format + ":"
+	if page > 0 {
+		nav = append(nav, Button("上一頁", prefix+strconv.Itoa(page-1)))
+	}
+	if page < last {
+		nav = append(nav, Button("下一頁", prefix+strconv.Itoa(page+1)))
+	}
+	if len(nav) > 0 {
+		k = append(k, nav)
+	}
+	return text.String(), append(k, []Fields{Button("返回物件", "view:"+id+":"+format)})
 }

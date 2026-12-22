@@ -26,3 +26,27 @@ func TestStatsRename(t *testing.T) {
 		t.Fatal(scraped, complete, err)
 	}
 }
+
+func TestHighlightMigration(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = Initialize(db); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("ALTER TABLE notifications DROP COLUMN highlights; INSERT INTO notifications(listing_id,status) VALUES('old','sent')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err = Initialize(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, h, err := ListingState(db, "old", false)
+	if err != nil || len(h) != 0 {
+		t.Fatal(h, err)
+	}
+}

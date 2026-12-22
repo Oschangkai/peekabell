@@ -17,11 +17,23 @@ search:
     rooms: {min: 3, max: 3}
     price: {min: 23000, max: 27000}
     filters: [家庭]
+    # preferences: [生活便利]
 filters:
   家庭:
+    # preferences: [空間]
     facilities:
       required: [冰箱, 冷氣]
     features:
       required: [有電梯, 非社會住宅]
     rental_notes:
       minimum_lease_months: 12
+
+# Optional highlights. Uncomment this block and either preferences reference above.
+# preferences:
+#   生活便利:
+#     features: [有陽台]
+#     facilities: [天然瓦斯]
+#     rent_includes: [管理費]
+#   空間:
+#     ping: {min: 30}
+#     bathrooms: {min: 2}

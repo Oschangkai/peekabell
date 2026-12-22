@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Oschangkai/peekabell/internal/search"
 	"github.com/Oschangkai/peekabell/internal/store"
 	"github.com/Oschangkai/peekabell/internal/telegram"
@@ -69,7 +67,11 @@ func formatButtons(prefix string) []telegram.Fields {
 }
 
 func (a *app) card(l search.Listing, format string) (string, telegram.Keyboard) {
-	fav, names, err := store.ListingState(a.db, l.ID)
+	return a.listingCard(l, format, false)
+}
+
+func (a *app) listingCard(l search.Listing, format string, latest bool) (string, telegram.Keyboard) {
+	fav, names, highlights, err := store.ListingState(a.db, l.ID, latest)
 	if err != nil {
 		dbLog.warn("listing_state_failed", "讀取物件狀態失敗", "error", err)
 	}
@@ -77,7 +79,11 @@ func (a *app) card(l search.Listing, format string) (string, telegram.Keyboard) 
 	if fav {
 		star = telegram.Button("移除最愛", "remove:"+l.ID)
 	}
-	return telegram.ListingText(l, format, names), telegram.Keyboard{formatButtons("view:" + l.ID + ":"), {star, telegram.Button("查看價格紀錄", "price:"+l.ID)}}
+	k := telegram.Keyboard{formatButtons("view:" + l.ID + ":"), {star, telegram.Button("查看價格紀錄", "price:"+l.ID)}}
+	if len(highlights) > 0 {
+		k = append(k, []telegram.Fields{telegram.Button(fmt.Sprintf("✨ 亮點 %d", len(highlights)), "hl:"+l.ID+":"+format+":0")})
+	}
+	return telegram.ListingText(l, format, names, highlights), k
 }
 
 func (a *app) info(c *search.Config) string {
@@ -154,6 +160,9 @@ func (a *app) favorites(offset int) (string, telegram.Keyboard) {
 			rent = "$" + telegram.Money(entry.Rent)
 		}
 		fmt.Fprintf(&body, "\n%s｜%s · %s", label, rent, telegram.Clip(search.First(title, entry.ID), 13))
+		if entry.Highlights > 0 {
+			fmt.Fprintf(&body, " ✨%d", entry.Highlights)
+		}
 		choices = append(choices, telegram.Button(label, fmt.Sprintf("fav:%d:view:%s", offset, entry.ID)))
 	}
 	k := telegram.Keyboard{choices}
@@ -358,21 +367,8 @@ func (a *app) handle(ctx context.Context, u telegram.Update) {
 		a.waiting[from.ID] = chat
 		showCode(telegram.Keyboard{{telegram.Button("返回", "menu")}}, "請輸入排程，可輸入 ", search.DefaultSchedule, " 恢復預設，或以 CRON 格式表達，格式可參考網站：https://crontab.cronhub.io/")
 	case "rules":
-		var doc yaml.Node
-		if yaml.Unmarshal(c.Raw, &doc) != nil {
-			return
-		}
-		root := doc.Content[0]
-		var s strings.Builder
-		for i := 0; i < len(root.Content); i += 2 {
-			key := root.Content[i].Value
-			if key == "search" || key == "filters" {
-				s.WriteString(key + ":\n")
-				telegram.WriteRules(&s, root.Content[i+1], "  ")
-			}
-		}
 		page, _ := strconv.Atoi(arg)
-		text, k, quote := telegram.QuotedRules(strings.TrimSpace(s.String()), page)
+		text, k, quote := telegram.QuotedRules(c.RulesText, page)
 		show(text, k, quote)
 	case "format":
 		show("請選擇要設定的回應格式", telegram.Keyboard{{telegram.Button("預設", "set:default"), telegram.Button("精簡", "set:compact"), telegram.Button("完整", "set:full")}})
@@ -404,6 +400,16 @@ func (a *app) handle(ctx context.Context, u telegram.Update) {
 			return
 		}
 		show(text, k)
+	case "hl":
+		lid, tail, _ := strings.Cut(arg, ":")
+		mode, page, _ := strings.Cut(tail, ":")
+		offset, _ := strconv.Atoi(page)
+		_, _, items, err := store.ListingState(a.db, lid, favoritePage != "")
+		if err != nil {
+			dbLog.warn("highlights_failed", "無法讀取亮點", "error", err)
+			return
+		}
+		show(telegram.HighlightPage(lid, mode, items, offset))
 	case "photos":
 		if favoritePage == "" || id == 0 {
 			return
@@ -457,7 +463,7 @@ func (a *app) handle(ctx context.Context, u telegram.Update) {
 		if resetCover {
 			mode = ""
 		}
-		text, k := a.card(l, search.First(mode, c.Telegram.Format))
+		text, k := a.listingCard(l, search.First(mode, c.Telegram.Format), favoritePage != "")
 		if favoritePage != "" && len(l.Photos) > 0 {
 			if photo == "" || resetCover {
 				cover = l.Photos[0]
