@@ -14,73 +14,101 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
-  release:
+  build:
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+    secrets:
+      SPEC_DEPLOY_KEY: ${{ secrets.SPEC_DEPLOY_KEY }}
+
+  publish:
+    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      REVISION: ${{ needs.build.outputs.revision }}
     steps:
-      - name: Validate stable version
-        run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
         with:
-          ref: refs/tags/${{ env.TAG }}
-          fetch-depth: 0
           persist-credentials: false
-      - name: Require a commit from main
-        run: |
-          git merge-base --is-ancestor HEAD origin/main
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          fi
-      - uses: actions/setup-go@v6
+      - uses: actions/download-artifact@v4
         with:
-          go-version-file: go.mod
-          cache: false
-      - uses: ./.github/actions/test
-        with:
-          deploy-key: ${{ secrets.SPEC_DEPLOY_KEY }}
-      - name: Verify pinned catalog offline
-        run: |
-          test "$(git -C spec rev-parse HEAD)" = "$(git rev-parse HEAD:spec)"
-          test -s catalog_gen.go
-          # Older tags only fetched data/. Avoid lazy downloads of .gitignore
-          # while still checking tracked files and any extra catalog files.
-          git config --local submodule.spec.ignore untracked
-          git -C spec diff --quiet HEAD -- data
-          extra=$(git -C spec ls-files --others -- data)
-          if [[ -n "$extra" ]]; then
-            echo "::error::Unexpected files in spec/data"
-            exit 1
-          fi
-          git status --porcelain
-      - uses: goreleaser/goreleaser-action@v6
-        with:
-          version: v2.20.6
-          args: release --clean --skip=publish
-        env:
-          GORELEASER_CURRENT_TAG: ${{ env.TAG }}
-      - name: Check all seven archives
+          name: archives
+          path: dist
+      - name: Verify archives and stage Linux executables
         working-directory: dist
         run: |
-          sha256sum --check checksums.txt
-          for target in {darwin,linux}_{amd64,arm64}.tar.gz linux_armv7.tar.gz windows_{amd64,arm64}.zip; do
-            test -s "peekabell_${TAG#v}_$target"
-          done
           test "$(wc -l < checksums.txt)" -eq 7
+          for target in {darwin,linux}_{amd64,arm64}.tar.gz linux_armv7.tar.gz windows_{amd64,arm64}.zip; do
+            file="peekabell_${TAG#v}_$target"
+            sum=$(sha256sum "$file")
+            grep -Fqx "$sum" checksums.txt
+          done
+          for arch in amd64 arm64 armv7; do
+            dest="../image/${arch%v7}"
+            mkdir -p "$dest"
+            tar -xzf "peekabell_${TAG#v}_linux_$arch.tar.gz" -C "$dest" peekabell
+          done
+          echo "IMAGE=ghcr.io/$(tr '[:upper:]' '[:lower:]' <<<"$GITHUB_REPOSITORY")" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Build and publish
+      - name: Push multi-platform image by digest
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: image
+          file: Dockerfile
+          target: release
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,push=true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.REVISION }}
+            org.opencontainers.image.version=${{ env.TAG }}
+      - name: Verify image and protect existing versions
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw | jq -e '
+            [.manifests[].platform | select(.os=="linux") |
+              if .architecture=="arm" then "arm/"+.variant else .architecture end]
+            | sort == ["amd64","arm/v7","arm64"]'
+          version="$IMAGE:${TAG#v}"
+          if result=$(docker buildx imagetools inspect "$version" 2>&1); then
+            echo "::error::Image $version already exists"
+            exit 1
+          fi
+          grep -Fq "$version: not found" <<<"$result" || { echo "$result"; exit 1; }
+          echo "$IMAGE@$DIGEST" > dist/digests.txt
+      - name: Verify draft assets and publish
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/release.sh
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$REVISION"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
+          fi
+          api=$(gh release view "$TAG" --json apiUrl,isDraft --jq 'select(.isDraft).apiUrl')
+          test -n "$api"
+          assets=(*.zip *.tar.gz checksums.txt digests.txt)
+          gh release upload "$TAG" "${assets[@]}" --clobber
+          gh api "$api/assets" | jq -r '.[] | [(.digest | ltrimstr("sha256:")), .name] | join("  ")' \
+            | sort > "$RUNNER_TEMP/uploaded"
+          sha256sum "${assets[@]}" | sort | diff -u - "$RUNNER_TEMP/uploaded"
+          ref=$(cat digests.txt)
+          docker buildx imagetools create -t "$IMAGE:${TAG#v}" "$ref"
+          gh release edit "$TAG" --draft=false
+          docker buildx imagetools create -t "$IMAGE:latest" "$ref"

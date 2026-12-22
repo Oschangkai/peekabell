@@ -1,28 +1,90 @@
-name: Go
+name: CI
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      SPEC_DEPLOY_KEY:
+        required: true
+    outputs:
+      revision:
+        value: ${{ jobs.test.outputs.revision }}
+
 permissions:
   contents: read
+
 jobs:
-  check:
+  test:
     runs-on: ubuntu-latest
+    outputs:
+      revision: ${{ steps.source.outputs.commit }}
     steps:
       - uses: actions/checkout@v6
+        id: source
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check release tag
+        if: inputs.tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          fi
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: false
-      - run: test -z "$(gofmt -l ./*.go)"
-      - run: go mod download && go mod verify
-      - name: Test with private catalog
-        if: github.event_name == 'push'
-        uses: ./.github/actions/test
+      - name: Use public test fixtures
+        if: github.event_name == 'pull_request'
+        run: mkdir -p spec && cp -R testdata/catalog spec/data
+      - name: Read catalog revision
+        if: github.event_name != 'pull_request'
+        id: spec
+        run: |
+          sha=$(git rev-parse HEAD:spec)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out pinned catalog
+        if: github.event_name != 'pull_request'
+        uses: actions/checkout@v6
         with:
-          deploy-key: ${{ secrets.SPEC_DEPLOY_KEY }}
-      - name: Build image
-        if: github.event_name == 'push'
+          repository: Oschangkai/peekabell-spec
+          ref: ${{ steps.spec.outputs.sha }}
+          ssh-key: ${{ secrets.SPEC_DEPLOY_KEY }}
+          path: spec
+          persist-credentials: false
+      - name: Check and test
+        run: |
+          test -z "$(gofmt -l ./*.go)"
+          go mod download
+          go mod verify
+          make test
+      - name: Check source image
+        if: github.event_name == 'push' && !inputs.tag
         run: docker build -t peekabell .
+      - uses: goreleaser/goreleaser-action@v6
+        if: inputs.tag
+        with:
+          version: v2.20.6
+          args: release --clean --skip=publish
+        env:
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
+      - uses: actions/upload-artifact@v4
+        if: inputs.tag
+        with:
+          name: archives
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
