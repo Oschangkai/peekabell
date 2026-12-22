@@ -1,0 +1,323 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf16"
+)
+
+func TestTelegramCode(t *testing.T) {
+	a := setup(t)
+	t.Chdir(t.TempDir())
+	must(t, os.WriteFile("config.yaml", a.cfg.Load().raw, 0600))
+	for _, tc := range []struct {
+		command, want string
+		code          []string
+	}{
+		{"/id", "使用者：17\n聊天室：-1001234567890", []string{"17", "-1001234567890"}},
+		{"/bind", "綁定 🏠 <家> & 17 -1001234567890 為推播的目的地？", []string{"-1001234567890"}},
+		{"schedule", "請輸入排程，可輸入 @every 30m 恢復預設，或以 CRON 格式表達，格式可參考網站：https://crontab.cronhub.io/", []string{"@every 30m"}},
+		{"0 9 * * *", "已設定排程為：0 9 * * *", []string{"0 9 * * *"}},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			var u update
+			u.Message.From.ID = 17
+			u.Message.Chat.ID = -1001234567890
+			u.Message.Chat.Title = "🏠 <家> & 17"
+			u.Message.Text = tc.command
+			if tc.command == "schedule" {
+				u.Callback.ID = "cb"
+				u.Callback.From = u.Message.From
+				u.Callback.Data = "schedule"
+				u.Callback.Message = u.Message
+				u.Callback.Message.ID = 99
+			}
+			if tc.command == "/id" {
+				a.admins = nil
+				defer func() { a.admins = map[int64]bool{17: true} }()
+			}
+			var replies int
+			a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+				if r.URL.Path == "/answerCallbackQuery" {
+					return 200, `{"ok":true,"result":true}`
+				}
+				replies++
+				var p struct {
+					Text     string
+					Entities []struct {
+						Type           string
+						Offset, Length int
+					}
+				}
+				must(t, json.NewDecoder(r.Body).Decode(&p))
+				if p.Text != tc.want {
+					t.Errorf("got %q want %q", p.Text, tc.want)
+				}
+				units := utf16.Encode([]rune(p.Text))
+				var codes []string
+				for _, e := range p.Entities {
+					if e.Type != "code" || e.Offset < 0 || e.Length <= 0 || e.Offset+e.Length > len(units) {
+						t.Fatal("invalid entity", e)
+					}
+					codes = append(codes, string(utf16.Decode(units[e.Offset:e.Offset+e.Length])))
+				}
+				if !slices.Equal(codes, tc.code) {
+					t.Errorf("copyable spans %v, want %v", codes, tc.code)
+				}
+				return 200, `{"ok":true,"result":{"message_id":99}}`
+			})}
+			a.handle(t.Context(), u)
+			if replies != 1 {
+				t.Fatal(replies)
+			}
+		})
+	}
+}
+
+func TestListingFormat(t *testing.T) {
+	a := setup(t)
+	l := listing{ID: "5", Rent: 27000, URL: "https://invalid.test/5", summary: summary{Region: "台北市", Section: "文山區", Kind: "整層住家", Layout: "3房2廳1衛", Area: "25坪", Floor: "3F/5F", Address: "興隆路", Community: "寶來", Tags: []string{"優選好屋", "近捷運"}}, detail: detail{Info: map[string]string{"電梯": "無", "水費": "臺水繳費", "最短租期": "一年", "屋齡": "42年"}, Provided: []string{"冷氣"}, Missing: []string{"網路"}}}
+	_, e := a.db.Exec(`INSERT INTO notifications(listing_id,status,filter_names) VALUES('5','sent','["家庭"]')`)
+	must(t, e)
+	for mode, want := range map[string]string{
+		"compact": "找到符合篩選 家庭 的結果\n\n[台北市文山區] 3房2廳1衛 · 25坪 · 3F/5F\n$27,000 · 興隆路\n\nhttps://invalid.test/5",
+		"default": "找到符合篩選 家庭 的結果\nhttps://invalid.test/5\n\n📍 台北市 文山區\n💰 27,000元/月\n🏢 整層住家 · 3房2廳1衛 · 25坪 · 3F/5F\n🗺 興隆路\n🛗 電梯：無\n💵 房屋價格\n  • 水費：臺水繳費\n📋 租住說明\n  • 最短租期：一年\n🛋 提供設備：冷氣\n🚫 未提供設備：網路",
+		"full":    "找到符合篩選 家庭 的結果\n\n💰 27,000元/月\n📍 台北市 文山區\n🗺 興隆路\n🏘 社區：寶來\n⭐ 優選物件\n🏢 整層住家 · 3房2廳1衛 · 25坪 · 3F/5F\n🛗 電梯：無\n🏷 優選好屋、近捷運\n📐 基礎資料\n  • 屋齡：42年\n💵 房屋價格\n  • 水費：臺水繳費\n📋 租住說明\n  • 最短租期：一年\n🛋 提供設備：冷氣\n🚫 未提供設備：網路\n\nhttps://invalid.test/5",
+	} {
+		got, k := a.card(l, mode)
+		if got != want || !strings.Contains(encode(k), "查看價格紀錄") {
+			t.Errorf("%s: %s", mode, got)
+		}
+	}
+}
+
+func TestPriceHistoryFormat(t *testing.T) {
+	a := setup(t)
+	for i, rent := range []int{25000, 23000, 24000} {
+		must(t, save(a.db, listing{ID: "5", Seen: time.Date(2026, 12, 15+3*i, 1, 0, 0, 0, time.UTC).UnixMilli(), Rent: rent}, ""))
+	}
+	text, _ := a.history("5", a.cfg.Load().zone, 0)
+	if text != "租金紀錄（元／月）\n12/21 09:00  24,000（+1,000）\n12/18 09:00  23,000（−2,000）\n12/15 09:00  25,000（首次記錄）" {
+		t.Fatal(text)
+	}
+}
+
+func TestFavoriteNavigation(t *testing.T) {
+	a := setup(t)
+	var keys keyboard
+	var methods []string
+	attached := false
+	a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+		if r.URL.Path == "/answerCallbackQuery" {
+			return 200, `{"ok":true,"result":true}`
+		}
+		if r.URL.Path == "/sendPhoto" || r.URL.Path == "/sendMediaGroup" {
+			var payload struct {
+				Photo string
+				Reply struct {
+					ID int64 `json:"message_id"`
+				} `json:"reply_parameters"`
+			}
+			must(t, json.NewDecoder(r.Body).Decode(&payload))
+			if payload.Reply.ID != 99 || (r.URL.Path == "/sendPhoto" && payload.Photo != "https://invalid.test/a") {
+				t.Fatal(payload)
+			}
+			methods = append(methods, r.URL.Path)
+			return 200, `{"ok":true,"result":[]}`
+		}
+		if r.URL.Path == "/deleteMessage" {
+			attached = false
+			return 200, `{"ok":true,"result":true}`
+		}
+		var p struct {
+			Media  struct{ Type, Media, Caption string }
+			ID     int64 `json:"message_id"`
+			Markup struct {
+				Keys keyboard `json:"inline_keyboard"`
+			} `json:"reply_markup"`
+		}
+		must(t, json.NewDecoder(r.Body).Decode(&p))
+		keys = p.Markup.Keys
+		if r.URL.Path == "/editMessageMedia" {
+			if p.ID != 99 || p.Media.Type != "photo" || p.Media.Media != "https://invalid.test/a" || p.Media.Caption == "" || len(keys) == 0 {
+				t.Fatal(p)
+			}
+			methods = append(methods, r.URL.Path)
+			attached = true
+		}
+		return 200, `{"ok":true,"result":{"message_id":99}}`
+	})}
+	for i := 1; i <= 11; i++ {
+		id := strconv.Itoa(i)
+		l := listing{ID: id, Title: "物件" + id, Seen: 1}
+		if i <= 2 {
+			l.Photos = []string{"https://invalid.test/a", "https://invalid.test/b"}[:i]
+		}
+		must(t, save(a.db, l, ""))
+		_, e := a.db.Exec("INSERT INTO favorites VALUES(?,?)", id, i)
+		must(t, e)
+	}
+	click := func(data string) {
+		var u update
+		u.Callback.ID = "cb"
+		u.Callback.From.ID = 17
+		u.Callback.Data = data
+		u.Callback.Message.ID = 99
+		if attached {
+			u.Callback.Message.Photo = []any{1}
+		}
+		u.Callback.Message.Chat.ID = -22
+		a.handle(t.Context(), u)
+	}
+	find := func(text string) string {
+		for _, row := range keys {
+			for _, b := range row {
+				if b["text"] == text {
+					return b["callback_data"].(string)
+				}
+			}
+		}
+		return ""
+	}
+	click("view:1:full")
+	if find("回上一頁") != "" || find("🖼 查看圖片（1）") != "" {
+		t.Fatal("ordinary notifications must not link to favorites")
+	}
+	click("favorites:0")
+	click(find("物件3"))
+	if strings.Contains(encode(keys), "查看圖片") {
+		t.Fatal(keys)
+	}
+	click(find("回上一頁"))
+	click(find("物件2"))
+	if strings.Join(methods, ",") != "/editMessageMedia" {
+		t.Fatal(methods)
+	}
+	click(find("🖼 查看圖片（2）"))
+	click("favorites:10")
+	for _, key := range []string{"物件1", "完整", "查看價格紀錄", "返回物件"} {
+		data := find(key)
+		if data == "" {
+			t.Fatal("missing button", key)
+		}
+		click(data)
+	}
+	click(find("🖼 查看圖片（1）"))
+	if strings.Join(methods, ",") != "/editMessageMedia,/sendMediaGroup,/editMessageMedia,/sendPhoto" {
+		t.Fatal(methods)
+	}
+	if find("回上一頁") != "favorites:10" {
+		t.Fatal("wrong favorites page", keys)
+	}
+}
+
+func TestRulesQuote(t *testing.T) {
+	a := setup(t)
+	base := strings.ReplaceAll(string(a.cfg.Load().raw), "家庭", "🏠家")
+	before, rest, _ := strings.Cut(base, "search:\n")
+	item, after, _ := strings.Cut(rest, "\nfilters:")
+	for _, size := range []int{1, 30} {
+		raw := before + "search:\n" + strings.Repeat(item+"\n", size) + "filters:" + after
+		cfg, err := parseConfig([]byte(raw))
+		must(t, err)
+		a.cfg.Store(cfg)
+		var u update
+		u.Callback.ID = "cb"
+		u.Callback.Message.ID = 23
+		u.Callback.Message.Chat.ID = -22
+		u.Callback.From.ID = 17
+		next := "rules"
+		var pages []string
+		a.bot = bot{"https://invalid.test/", fake(func(r *http.Request) (int, string) {
+			if r.URL.Path == "/answerCallbackQuery" {
+				return 200, `{"ok":true,"result":true}`
+			}
+			var p struct {
+				Text     string
+				Entities []struct {
+					Type           string
+					Offset, Length int
+				}
+				Markup struct {
+					Keys keyboard `json:"inline_keyboard"`
+				} `json:"reply_markup"`
+			}
+			must(t, json.NewDecoder(r.Body).Decode(&p))
+			if r.URL.Path != "/editMessageText" || len(p.Entities) != 1 || p.Entities[0].Type != "blockquote" || p.Entities[0].Offset != 0 || p.Entities[0].Length != len(utf16.Encode([]rune(p.Text))) {
+				t.Fatal("expected a native quote covering all text")
+			}
+			if !strings.Contains(encode(p.Markup.Keys), `"callback_data":"menu"`) {
+				t.Fatal("missing return button")
+			}
+			for _, row := range p.Markup.Keys {
+				for _, b := range row {
+					if b["text"] == "下一頁" {
+						next = b["callback_data"].(string)
+					}
+				}
+			}
+			pages = append(pages, p.Text)
+			return 200, `{"ok":true,"result":{"message_id":23}}`
+		})}
+		for next != "" && len(pages) < 10 {
+			u.Callback.Data = next
+			next = ""
+			a.handle(t.Context(), u)
+		}
+		text := strings.Join(pages, "")
+		if !strings.Contains(text, "板橋區") || !strings.Contains(text, "冰箱") || strings.Count(text, "🏠") != size+1 || (size > 1 && len(pages) < 2) || strings.Contains(text, "database") || strings.Contains(text, "telegram:") {
+			t.Fatalf("incorrect rule content: pages=%d size=%d emojis=%d %.500s", len(pages), size, strings.Count(text, "🏠"), text)
+		}
+	}
+}
+
+func TestNamedSearch(t *testing.T) {
+	a := setup(t)
+	raw := `database: test.db
+timezone: Asia/Taipei
+search:
+  - name: 合租
+    region: 新北市
+    filters: [好多室友, 室友一起, 禁菸]
+  - name: 通勤
+    region: 新北市
+    filters: [捷運]
+filters:
+  好多室友: {}
+  室友一起: {}
+  禁菸: {excluded_keywords: [可吸菸]}
+  捷運: {}
+`
+	c, err := parseConfig([]byte(raw))
+	must(t, err)
+	if len(c.plans) != 1 {
+		t.Fatal("name changed query planning", c.plans)
+	}
+	l := listing{ID: "7", Title: "可吸菸", Seen: 1, Rent: 20000, URL: "https://invalid.test/7"}
+	ok, groups := match(l, c.plans["regionid=3"])
+	if !ok {
+		t.Fatal("expected match")
+	}
+	must(t, save(a.db, l, ""))
+	must(t, finish(a.db, c, "first", map[string]searchMatches{l.ID: groups}))
+	must(t, finish(a.db, c, "later", map[string]searchMatches{l.ID: {"改名": {}}}))
+	check(t, a, "SELECT count(*) FROM notifications", 1)
+	for _, mode := range formats {
+		text, _ := a.card(l, mode)
+		if !strings.HasPrefix(text, "找到 合租 符合篩選 好多室友、室友一起 的結果\n找到 通勤 符合篩選 捷運 的結果\n") {
+			t.Fatal(text)
+		}
+	}
+	if matchHeading(searchMatches{"合租": {}}) != "找到 合租 符合條件的結果" {
+		t.Fatal("missing unfiltered name")
+	}
+	if _, err := parseConfig([]byte(strings.Replace(raw, "合租", "'   '", 1))); err == nil {
+		t.Fatal("accepted blank name")
+	}
+}

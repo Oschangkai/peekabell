@@ -1,0 +1,16 @@
+services:
+  peekabell:
+    build: .
+    user: "${HOST_UID:-65532}:${HOST_GID:-65532}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./data:/data
+      - ./secrets:/run/secrets:ro
+    environment:
+      - TELEGRAM_BOT_TOKEN
+      - TELEGRAM_ALLOWED_USER_ID
+      - TELEGRAM_BOT_TOKEN_FILE
+      - TELEGRAM_ALLOWED_USER_ID_FILE
+    restart: "no"

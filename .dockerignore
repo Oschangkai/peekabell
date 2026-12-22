@@ -1,0 +1,9 @@
+*
+!go.mod
+!go.sum
+!*.go
+!schema.sql
+!spec/data/*.yaml
+!config.example.yaml
+
+catalog_gen.go

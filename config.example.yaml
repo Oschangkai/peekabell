@@ -1,0 +1,26 @@
+database: peekabell.db
+timezone: Asia/Taipei
+schedule: "@every 30m"
+scrape_on_startup: false
+notify_on_first_scan: true
+verbose: false
+telegram:
+  format: default
+  # /bind saves chat_id here.
+search:
+  - region: 新北市
+    # name: 板橋三房
+    # strict_search: true  # May omit listings with missing details.
+    location:
+      sections: [板橋區]
+    rooms: {min: 3, max: 3}
+    price: {min: 23000, max: 27000}
+    filters: [家庭]
+filters:
+  家庭:
+    facilities:
+      required: [冰箱, 冷氣]
+    features:
+      required: [有電梯, 非社會住宅]
+    rental_notes:
+      minimum_lease_months: 12

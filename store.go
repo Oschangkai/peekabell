@@ -1,0 +1,219 @@
+package main
+
+import (
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed schema.sql
+var schema string
+
+func initialize(db *sql.DB) error {
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schema); err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var legacy bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('daily_stats') WHERE name='crawled')").Scan(&legacy); err != nil {
+		return err
+	}
+	if legacy {
+		if _, err = tx.Exec("ALTER TABLE daily_stats RENAME COLUMN crawled TO scraped"); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec("UPDATE notifications SET status='pending' WHERE status='sending'"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func encode(x any) string { b, _ := json.Marshal(x); return string(b) }
+func load(db *sql.DB, id string) (listing, error) {
+	l := listing{ID: id}
+	var s, p, d string
+	err := db.QueryRow(`SELECT last_seen_at,coalesce(detail_at,0),title,url,coalesce(rent,0),summary,photos,detail FROM listings WHERE id=?`, id).Scan(&l.Seen, &l.DetailAt, &l.Title, &l.URL, &l.Rent, &s, &p, &d)
+	if err != nil {
+		return l, err
+	}
+	err = errors.Join(json.Unmarshal([]byte(s), &l.summary), json.Unmarshal([]byte(p), &l.Photos), json.Unmarshal([]byte(d), &l.detail))
+	return l, err
+}
+
+func save(db *sql.DB, l listing, filteredOn string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if filteredOn != "" {
+		if err = addStats(tx, filteredOn, counts{Filtered: 1}); err != nil {
+			return err
+		}
+	}
+	var seen int64
+	var rent int
+	err = tx.QueryRow("SELECT last_seen_at,coalesce(rent,0) FROM listings WHERE id=?", l.ID).Scan(&seen, &rent)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if seen > l.Seen {
+		return tx.Commit()
+	}
+	if l.Rent == 0 {
+		l.Rent = rent
+	}
+	_, err = tx.Exec(`INSERT INTO listings VALUES(?,?,nullif(?,0),?,?,nullif(?,0),?,?,?)
+ ON CONFLICT(id) DO UPDATE SET last_seen_at=excluded.last_seen_at,detail_at=excluded.detail_at,
+ title=excluded.title,url=excluded.url,rent=excluded.rent,summary=excluded.summary,photos=excluded.photos,detail=excluded.detail`,
+		l.ID, l.Seen, l.DetailAt, l.Title, l.URL, l.Rent, encode(l.summary), encode(l.Photos), encode(l.detail))
+	if err != nil {
+		return err
+	}
+	if rent != l.Rent {
+		if _, err = tx.Exec("INSERT INTO rent_history VALUES(?,?,?)", l.ID, l.Seen, l.Rent); err != nil {
+			return err
+		}
+	}
+	f := l.facts()
+	f.Evaluation = l.evaluation
+	if _, err = tx.Exec("INSERT OR REPLACE INTO listing_facts VALUES(?,?,nullif(?,0),nullif(?,0))", l.ID, encode(f), l.Lat, l.Lng); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func finish(db *sql.DB, c *config, run string, matched map[string]searchMatches) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var first bool
+	if err = tx.QueryRow("SELECT initial_complete=0 FROM scan_state WHERE id=1").Scan(&first); err != nil {
+		return err
+	}
+	for id, names := range matched {
+		if first && !c.NotifyOnFirstScan {
+			_, err = tx.Exec("INSERT OR IGNORE INTO baseline_ids VALUES(?)", id)
+		} else {
+			_, err = tx.Exec(`INSERT OR IGNORE INTO notifications(listing_id,status,run_id,filter_names)
+ SELECT ?,'pending',?,? WHERE NOT EXISTS(SELECT 1 FROM baseline_ids WHERE listing_id=?)`, id, run, encodeMatches(names), id)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if first {
+		if _, err = tx.Exec("UPDATE scan_state SET initial_complete=1 WHERE id=1"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func cleanup(db *sql.DB, now time.Time) error {
+	_, err := db.Exec(`DELETE FROM listings WHERE last_seen_at<? AND id NOT IN (SELECT listing_id FROM favorites)
+ AND id NOT IN (SELECT listing_id FROM notifications WHERE status!='sent')
+ AND id NOT IN (SELECT listing_id FROM notification_parts);
+ UPDATE notifications SET run_id=NULL,filter_names=NULL,attempts=NULL,retry_at=NULL,sent_at=NULL,chat_id=NULL,message_id=NULL
+ WHERE status='sent' AND run_id IS NOT NULL AND listing_id NOT IN (SELECT id FROM listings)`, now.Add(-90*24*time.Hour).UnixMilli())
+	return err
+}
+
+type rentChange struct {
+	at   time.Time
+	rent int
+	diff *int
+}
+
+func (a *app) getRentHistory(id string, offset, limit int) ([]rentChange, error) {
+	rows, err := a.db.Query(`SELECT observed_at,rent,rent-lag(rent) OVER(ORDER BY observed_at)
+ FROM rent_history WHERE listing_id=? ORDER BY observed_at DESC LIMIT ? OFFSET ?`, id, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var entries []rentChange
+	for rows.Next() {
+		var ms int64
+		var entry rentChange
+		if err := rows.Scan(&ms, &entry.rent, &entry.diff); err != nil {
+			return nil, err
+		}
+		entry.at = time.UnixMilli(ms)
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
+}
+
+type favorite struct{ id, title string }
+
+func (a *app) getFavorites(offset, limit int) ([]favorite, error) {
+	rows, err := a.db.Query("SELECT id,title FROM listings JOIN favorites ON id=listing_id ORDER BY added_at DESC,id LIMIT ? OFFSET ?", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var entries []favorite
+	for rows.Next() {
+		var item favorite
+		if err := rows.Scan(&item.id, &item.title); err != nil {
+			return nil, err
+		}
+		entries = append(entries, item)
+	}
+	return entries, rows.Err()
+}
+
+func (a *app) setFavorite(id string, enabled bool) error {
+	if enabled {
+		_, err := a.db.Exec("INSERT OR IGNORE INTO favorites VALUES(?,?)", id, time.Now().UnixMilli())
+		return err
+	}
+	_, err := a.db.Exec("DELETE FROM favorites WHERE listing_id=?", id)
+	return err
+}
+
+func encodeMatches(groups searchMatches) string {
+	if names, ok := groups[""]; ok && len(groups) == 1 {
+		return encode(names)
+	}
+	return encode(groups)
+}
+
+func (a *app) listingState(id string) (bool, searchMatches, error) {
+	var fav bool
+	var raw string
+	var names searchMatches
+	err := a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM favorites WHERE listing_id=?),coalesce((SELECT filter_names FROM notifications WHERE listing_id=?),'[]')", id, id).Scan(&fav, &raw)
+	if err == nil {
+		if strings.HasPrefix(raw, "[") {
+			var legacy []string
+			err = json.Unmarshal([]byte(raw), &legacy)
+			names = searchMatches{"": legacy}
+		} else {
+			err = json.Unmarshal([]byte(raw), &names)
+		}
+	}
+	return fav, names, err
+}
+
+func archivedListing(db *sql.DB, id string) (bool, error) {
+	var archived bool
+	err := db.QueryRow(`SELECT (EXISTS(SELECT 1 FROM baseline_ids WHERE listing_id=?)
+ OR EXISTS(SELECT 1 FROM notifications WHERE listing_id=? AND status='sent'))
+ AND NOT EXISTS(SELECT 1 FROM favorites WHERE listing_id=?)`, id, id, id).Scan(&archived)
+	return archived, err
+}
